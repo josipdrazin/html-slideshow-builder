@@ -1,0 +1,46 @@
+{
+  "grid": true,
+  "anim": "fade:step:reveal=120",
+  "slides": [
+    {
+      "type": "split",
+      "variant": "img",
+      "zoom": true,
+      "title": "1. Portable HTML Slideshow Builder",
+      "note": "Scroll wheel to zoom, drag to pan, or click the diagram to inspect full-screen.",
+      "src": ["slide_architecture.svg"]
+    },
+    {
+      "type": "split",
+      "variant": "text | text",
+      "title": "2. Symbolic 2D Layout DSL",
+      "note": "Press Space or Right Arrow to advance slides, or G to open the grid overview.",
+      "body": [
+        "<h3>Columns &amp; Rows</h3><ul><li><code>|</code> splits panes horizontally into columns.</li><li><code>/</code> stacks panes vertically into rows.</li><li><code>(...)</code> groups nested bento layouts like <code>code | (img / text)</code>.</li></ul>",
+        "<h3>Weights &amp; Auto-Fit</h3><ul><li><code>:35</code> and <code>:65</code> control column widths.</li><li><code>::auto</code> shrink-wraps short captions to their exact text height.</li></ul>"
+      ]
+    },
+    {
+      "type": "split",
+      "variant": "code:45 | img:55",
+      "title": "3. Live Source Code Extraction",
+      "note": "Extracted directly from demo_script.py (lines 2-10, excluding debug line 9).",
+      "codeTitle": "demo_script.py",
+      "codeFile": "demo_script.py",
+      "codeLines": "2-10, -9",
+      "src": ["slide_output.svg"]
+    },
+    {
+      "type": "split",
+      "variant": "text::auto / (code | img)",
+      "title": "4. Combined Top Banner + Split Content",
+      "body": [
+        "<p style='text-align:center;'>Top <code>text::auto</code> shrinks tightly around this summary while the bottom row splits 50/50.</p>"
+      ],
+      "codeTitle": "demo_script.py (lines 13-17)",
+      "codeFile": "demo_script.py",
+      "codeLines": "13-17",
+      "src": ["slide_output.svg"]
+    }
+  ]
+}
