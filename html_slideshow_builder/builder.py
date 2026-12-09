@@ -2,6 +2,9 @@ import re
 import json
 import base64
 import mimetypes
+import math
+import wave
+import struct
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
@@ -215,6 +218,38 @@ AMBIENT_PRESETS = {
 
 }
 
+def make_synth_wav_uri(duration_sec: float = 4.0, sample_rate: int = 22050) -> str:
+	"""Generate a self-contained looping bass + arpeggio WAV data URI for testing the audio visualizer."""
+	buf = BytesIO()
+	with wave.open(buf, "wb") as wf:
+		wf.setnchannels(1)
+		wf.setsampwidth(2)
+		wf.setframerate(sample_rate)
+
+		frames = bytearray()
+		bass_notes = [65.41, 65.41, 82.41, 98.00]      # C2, C2, E2, G2 (drives slide jump)
+		arp_notes = [261.63, 329.63, 392.00, 523.25]   # C4, E4, G4, C5 (lights up mid/high bars)
+
+		for i in range(int(duration_sec * sample_rate)):
+			t = i / sample_rate
+			beat_pos = (t * 2.0) % 1.0
+			step_idx = int(t * 2.0)
+
+			b_freq = bass_notes[step_idx % len(bass_notes)]
+			a_freq = arp_notes[int(t * 4.0) % len(arp_notes)]
+
+			b_env = max(0.0, 1.0 - beat_pos * 1.35)
+			a_env = max(0.0, 1.0 - ((t * 4.0) % 1.0) * 1.6)
+
+			bass = 0.65 * b_env * math.sin(2.0 * math.pi * b_freq * t)
+			arp = 0.25 * a_env * math.sin(2.0 * math.pi * a_freq * t)
+			sample = int(max(-32767, min(32767, (bass + arp) * 22000)))
+			frames.extend(struct.pack("<h", sample))
+
+		wf.writeframes(bytes(frames))
+
+	return "data:audio/wav;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
 def process_and_encode(folder: Path, rel_name: str, crop_spec: str = "", use_webp: bool = True) -> str:
 	if not rel_name or rel_name.startswith("data:"):
 		return rel_name
@@ -411,6 +446,17 @@ def build_presentation(img_dir: str, out_html: str = "presentation.html", enable
 		raw_slides = raw_data
 
 	# Resolve preset name, file path (.html), or inline HTML snippet
+	audio_raw = raw_data.get("audio", "") if isinstance(raw_data, dict) else ""
+	if isinstance(audio_raw, str) and audio_raw.strip().lower() == "synth":
+		audio_src = "synth"
+	elif audio_raw and (folder / audio_raw).is_file():
+		a_path = (folder / audio_raw).resolve()
+		a_mime = mimetypes.guess_type(a_path.name)[0] or "audio/mpeg"
+		audio_src = f"data:{a_mime};base64," + base64.b64encode(a_path.read_bytes()).decode("ascii")
+	else:
+		audio_src = audio_raw
+
+
 	if isinstance(ambient_raw, str):
 		key = ambient_raw.strip()
 		if key.lower() in AMBIENT_PRESETS:
@@ -525,6 +571,7 @@ def build_presentation(img_dir: str, out_html: str = "presentation.html", enable
 		.replace("__EXTRA_HEAD__", "\n".join(head_tags))
 		.replace("__SLIDES_JSON__", json.dumps(compiled_slides).replace("</", "<\\/"))
 		.replace("__ENABLE_GRID__", json.dumps(enable_grid))
+		.replace("__AUDIO_SRC__", json.dumps(audio_src))
 	)
 
 

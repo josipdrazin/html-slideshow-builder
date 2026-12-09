@@ -3,19 +3,23 @@ import argparse
 from pathlib import Path
 from .builder import build_presentation
 
-
 def snapshot_mtimes(folder: Path, out_name: str) -> dict[Path, float]:
 	ignore_dirs = {"__pycache__", ".git", ".venv", "venv", "build", "dist"}
+	ignore_suffixes = {".tmp", ".bak", ".swp"}
 	state = {}
-	for p in folder.rglob("*"):
-		if any(part in ignore_dirs or part.endswith(".egg-info") for part in p.parts):
-			continue
-		if p.is_file() and p.name != out_name:
-			try:
-				state[p] = p.stat().st_mtime
-			except OSError:
-				pass
+
+	watch_roots = [folder, Path(__file__).resolve().parent]
+	for root in watch_roots:
+		for p in root.rglob("*"):
+			if any(part in ignore_dirs or part.endswith(".egg-info") for part in p.parts):
+				continue
+			if p.is_file() and p.name != out_name and not p.name.endswith("~") and p.suffix.lower() not in ignore_suffixes:
+				try:
+					state[p] = p.stat().st_mtime
+				except OSError:
+					pass
 	return state
+
 
 
 def main():

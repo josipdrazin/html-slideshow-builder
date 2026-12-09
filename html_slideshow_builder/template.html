@@ -158,6 +158,12 @@ body {
 	color: #e6edf3; white-space: pre; user-select: text; cursor: text;
 }
 
+.tok-com { color: #8b949e; font-style: italic; }
+.tok-str { color: #a5d6ff; }
+.tok-kw  { color: #ff7b72; font-weight: bold; }
+.tok-num { color: #79c0ff; }
+
+
 .split-pane-auto {
 	flex: 0 0 auto !important;
 	max-height: 35%;
@@ -281,6 +287,11 @@ button.active { background: #0078d7; border-color: #1c97ea; }
 	overflow: hidden;
 }
 
+#split-slide, #text-slide, #slide {
+	will-change: transform;
+	transition: transform 0.05s linear;
+}
+
 /* At the bottom of <style> */
 :root {
   --default-bg: __BACKGROUND__;
@@ -321,16 +332,19 @@ __EXTRA_HEAD__
 
 	<div id="grid-overlay"></div>
 	<div id="bar">
-		<div>
-			<button onclick="prev()">&#9664; Prev</button>
-			<button onclick="next()">Next &#9654;</button>
+		<div style="display:flex; align-items:center; gap:4px;">
+			<button onclick="prev()">◀ Prev</button>
+			<button onclick="next()">Next ▶</button>
 			<button id="note-btn" class="active" onclick="toggleNote()">Notes (N)</button>
 			<button id="grid-btn" onclick="toggleGrid()">Grid (G)</button>
 			<button onclick="toggleFull()">Fullscreen (F)</button>
+			<button id="btn-audio" title="Toggle Audio Visualizer">🎵</button>
+			<canvas id="audio-viz" width="120" height="28" style="display:none; border-radius:4px; background:#18181b; border:1px solid #333;"></canvas>
 		</div>
 		<div id="caption"></div>
 		<div id="counter"></div>
 	</div>
+
 
 <script>
 	let zoomScale = 1, panX = 0, panY = 0;
@@ -570,6 +584,27 @@ __EXTRA_HEAD__
 		if (buf.trim()) parts.push(buf.trim());
 		return parts;
 	}
+	
+	function highlightCode(raw) {
+		const esc = raw
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;");
+
+		const tokenRe = /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(function|return|const|let|var|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|new|typeof|instanceof|def|class|import|from|as|with|yield|async|await|pass|raise|except|lambda|in|is|not|and|or|None|True|False|true|false|null|undefined|this|self|do|echo|set)\b|\b(\d+(?:\.\d+)?)\b/g;
+
+		return esc.replace(tokenRe, (match, comOrStr, kw, num) => {
+			if (comOrStr) {
+				const isComment = comOrStr.startsWith("//") || comOrStr.startsWith("#") || comOrStr.startsWith("/*");
+				return `<span class="${isComment ? "tok-com" : "tok-str"}">${comOrStr}</span>`;
+			}
+			if (kw) return `<span class="tok-kw">${kw}</span>`;
+			if (num) return `<span class="tok-num">${num}</span>`;
+			return match;
+		});
+	}
+
+	
 
 	function buildSplitPanes(s) {
 		splitContainerEl.innerHTML = "";
@@ -663,7 +698,7 @@ __EXTRA_HEAD__
 				const pre = document.createElement("pre");
 				pre.className = "split-code-pre";
 				const codeEl = document.createElement("code");
-				codeEl.textContent = snippet;
+				codeEl.innerHTML = highlightCode(snippet);
 				pre.appendChild(codeEl);
 
 				pane.appendChild(bar);
@@ -687,8 +722,6 @@ __EXTRA_HEAD__
 
 		splitContainerEl.appendChild(renderNode(rawVariant));
 	}
-
-
 
 	function render() {
 		resetZoom();
@@ -815,6 +848,141 @@ __EXTRA_HEAD__
 	});
 
 	render();
+	
+	const audioSrc = __AUDIO_SRC__;
+	const btnAudio = document.getElementById("btn-audio");
+	const vizCanvas = document.getElementById("audio-viz");
+	const vizCtx = vizCanvas ? vizCanvas.getContext("2d") : null;
+
+	let audioCtx = null, analyser = null, audioEl = null, micStream = null, vizRaf = null, audioActive = false;
+	let synthTimer = null;
+
+	function stopAudioViz() {
+		audioActive = false;
+		if (vizRaf) cancelAnimationFrame(vizRaf);
+		if (audioEl) { audioEl.pause(); audioEl = null; }
+		if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+		if (audioCtx) { audioCtx.close(); audioCtx = null; }
+		if (vizCanvas) vizCanvas.style.display = "none";
+		if (btnAudio) btnAudio.textContent = "🎵";
+		["#split-slide", "#text-slide", "#slide"].forEach(sel => {
+			const el = document.querySelector(sel);
+			if (el) el.style.transform = "";
+		});
+		if (synthTimer) { clearInterval(synthTimer); synthTimer = null; }
+	}
+
+	async function startAudioViz() {
+		try {
+			audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+			analyser = audioCtx.createAnalyser();
+			analyser.fftSize = 128;
+			analyser.smoothingTimeConstant = 0.78;
+
+			if (audioSrc === "synth") {
+				const bassNotes = [65.41, 65.41, 82.41, 98.00];
+				const arpNotes = [261.63, 329.63, 392.00, 523.25];
+				let step = 0;
+
+				const playStep = () => {
+					if (!audioCtx || !audioActive) return;
+					const now = audioCtx.currentTime;
+
+					// Punchy bass note every 2 steps (drives slide jump)
+					if (step % 2 === 0) {
+						const bOsc = audioCtx.createOscillator();
+						const bGain = audioCtx.createGain();
+						bOsc.type = "triangle";
+						bOsc.frequency.setValueAtTime(bassNotes[(step / 2) % bassNotes.length], now);
+						bGain.gain.setValueAtTime(0.45, now);
+						bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+						bOsc.connect(bGain);
+						bGain.connect(analyser);
+						bOsc.start(now);
+						bOsc.stop(now + 0.45);
+					}
+
+					// High arpeggio chime every step
+					const aOsc = audioCtx.createOscillator();
+					const aGain = audioCtx.createGain();
+					aOsc.type = "sine";
+					aOsc.frequency.setValueAtTime(arpNotes[step % arpNotes.length], now);
+					aGain.gain.setValueAtTime(0.14, now);
+					aGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+					aOsc.connect(aGain);
+					aGain.connect(analyser);
+					aOsc.start(now);
+					aOsc.stop(now + 0.22);
+
+					step++;
+				};
+
+				analyser.connect(audioCtx.destination);
+				playStep();
+				synthTimer = setInterval(playStep, 250);
+			} else if (audioSrc) {
+				audioEl = new Audio(audioSrc);
+				audioEl.loop = true;
+				const srcNode = audioCtx.createMediaElementSource(audioEl);
+				srcNode.connect(analyser);
+				analyser.connect(audioCtx.destination);
+				await audioEl.play();
+			} else {
+				micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+				const srcNode = audioCtx.createMediaStreamSource(micStream);
+				srcNode.connect(analyser);
+			}
+
+
+			audioActive = true;
+			if (vizCanvas) vizCanvas.style.display = "block";
+			if (btnAudio) btnAudio.textContent = "⏹";
+
+			const bins = new Uint8Array(analyser.frequencyBinCount);
+			const loop = () => {
+				if (!audioActive) return;
+				analyser.getByteFrequencyData(bins);
+
+				// 1. Bass energy (lowest 6 bins) drives vertical slide jump
+				let bassSum = 0;
+				for (let i = 0; i < 6; i++) bassSum += bins[i];
+				const bassNorm = (bassSum / 6) / 255; // 0..1
+				const jumpPx = Math.pow(bassNorm, 1.6) * -18; // up to -18px upward bounce
+
+				const activeCard = ["#split-slide", "#text-slide", "#slide"]
+					.map(sel => document.querySelector(sel))
+					.find(el => el && getComputedStyle(el).display !== "none");
+				if (activeCard) {
+					activeCard.style.transform = `translateY(${jumpPx.toFixed(1)}px)`;
+				}
+
+				// 2. Draw 24 frequency bars on the bottom bar canvas
+				if (vizCtx) {
+					const W = vizCanvas.width, H = vizCanvas.height;
+					vizCtx.clearRect(0, 0, W, H);
+					const barCount = 24;
+					const barW = (W / barCount) - 1.5;
+					for (let i = 0; i < barCount; i++) {
+						const val = bins[i] / 255;
+						const barH = Math.max(2, val * (H - 4));
+						vizCtx.fillStyle = `hsl(${200 + i * 3}, 85%, ${50 + val * 25}%)`;
+						vizCtx.fillRect(i * (barW + 1.5), H - barH - 2, barW, barH);
+					}
+				}
+
+				vizRaf = requestAnimationFrame(loop);
+			};
+			loop();
+		} catch (err) {
+			console.error("Audio visualizer error:", err);
+			stopAudioViz();
+		}
+	}
+
+	if (btnAudio) {
+		btnAudio.onclick = () => audioActive ? stopAudioViz() : startAudioViz();
+	}
+
 </script>
 __AMBIENT__
 </body>

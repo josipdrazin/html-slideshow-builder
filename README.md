@@ -10,11 +10,12 @@ Built for **schools, programming lessons, and offline technical walkthroughs**�
 
 * **100% Portable Single-File Output:** Crops, converts to WebP, and embeds images directly as Base64 data URIs (and SVGs as compact UTF-8 data URIs)—share `presentation.html` on a USB drive, school LMS, or offline PC with zero broken links.
 * **Symbolic 2D Grid DSL (`|` & `/`):** Arrange images, code blocks, and text into nested bento layouts without touching CSS.
-* **Live Code Extraction:** Pull specific line ranges or `#region` tags straight from real source files (`codeFile` + `codeLines`) with one-click **Copy** buttons on every code pane.
+* **Live Code Extraction & Syntax Highlighting:** Pull specific line ranges or `#region` tags straight from real source files (`codeFile` + `codeLines`) with built-in zero-dependency syntax highlighting (comments, strings, keywords, numbers) and one-click **Copy** buttons.
 * **Build-Time Image Cropping:** Focus on specific UI menus or dialogs (`15% 0% 60% 25%`) while clicking any image opens the full uncropped view in a native `<dialog>` lightbox.
 * **Interactive Zoom & Pan:** Enable scroll-wheel zoom and drag-to-pan (`"zoom": true`) on diagrams and dense screenshots.
 * **Live Watch Mode (`--watch`):** Automatically rebuilds `presentation.html` whenever you save `slides.json`, source code files, or images.
 * **Custom Backgrounds & Ambient Overlays:** Set any CSS `"background"` and optionally enable built-in `"ambient"` particle overlays (`"snow"`, `"leaves"`, `"starfield"`, `"confetti"`, or your own `.html` snippet).
+* **Web Audio Visualizer (`🎵`):** Real-time frequency spectrum bars and bass-reactive slide bounce powered by the browser's Web Audio API—supports a built-in zero-dependency `"synth"` preset, embedded audio files (`.mp3`, `.wav`, `.ogg`), or live microphone input.
 * **Library-Agnostic Plugin Hooks:** Drop in Mermaid, Chart.js, KaTeX, or custom stylesheets via `"scripts"` and `"onRender"` without modifying the compiler.
 
 ---
@@ -27,7 +28,7 @@ html-slideshow-builder/
 │   ├── __init__.py         # Package exports & version
 │   ├── __main__.py         # CLI entry point & `--watch` loop (`python -m html_slideshow_builder`)
 │   ├── builder.py          # Asset pipeline, WebP encoding, code extraction, ambient presets
-│   └── template.html       # Self-contained HTML/CSS/JS player template
+│   └── template.html       # Self-contained HTML/CSS/JS player, syntax highlighter, Web Audio visualizer
 ├── make_html_slideshow.py  # Convenience CLI wrapper
 ├── pyproject.toml          # Package metadata & `html-slideshow` CLI entry point
 ├── examples/               # Ready-to-run starter deck
@@ -99,13 +100,14 @@ The JSON DSL uses universal symbols so layouts, proportions, line ranges, and cr
 ## `slides.json` Reference
 
 ### Root Configuration
-Wrap your slides in a root object to configure global options, backgrounds, ambient effects, and external libraries:
+Wrap your slides in a root object to configure global options, backgrounds, ambient effects, audio visualization, and external libraries:
 
 ```json
 {
   "grid": true,
   "background": "#0b0d14",
   "ambient": "starfield",
+  "audio": "synth",
   "anim": "fade:step:reveal=100",
   "scripts": ["mermaid.min.js", "mermaid-dark.css"],
   "initScript": "mermaid.initialize({ startOnLoad: false, theme: 'dark' });",
@@ -115,7 +117,7 @@ Wrap your slides in a root object to configure global options, backgrounds, ambi
 }
 ```
 
-#### Background & Ambient Options
+#### Background, Ambient & Audio Options
 * **`"background"`:** Any valid CSS `background` value (default: `"#111111"`), such as a hex color (`"#0b0d14"`), gradient (`"linear-gradient(135deg, #0f172a, #1e293b)"`), or CSS `url(...)`.
 * **`"ambient"`:** Optional decorative overlay rendered behind/around the stage:
   * `"starfield"` — Subtle twinkling night-sky stars across the background.
@@ -123,12 +125,18 @@ Wrap your slides in a root object to configure global options, backgrounds, ambi
   * `"leaves"` — Gently drifting autumn leaves across the viewport.
   * `"confetti"` — Falling colorful confetti ribbons for celebration or closing slides.
   * `"custom.html"` — Path to a local `.html` snippet inside the presentation folder, or raw inline HTML/CSS/JS.
+* **`"audio"`:** Configures the **`🎵`** audio visualizer button in the bottom toolbar (renders live frequency bars and bounces the active slide card to bass frequencies):
+  * `"synth"` — Built-in zero-dependency Web Audio synthesizer (looping bassline + arpeggio, zero external files).
+  * `"track.mp3"` — Path to a local audio file (`.mp3`, `.wav`, `.ogg`) embedded as a Base64 data URI, or an audio URL.
+  * *(Omitted / `""`)* — Captures live microphone audio when **`🎵`** is clicked.
 
 ---
 
 ### Slide Patterns
 
 #### 1. Side-by-Side Code & Screenshot (`code | img`)
+Code panes automatically highlight comments, strings, keywords, and numbers while preserving raw text for the **Copy** button:
+
 ```json
 {
   "type": "split",
@@ -214,6 +222,7 @@ Set `"anim"` globally at the root or per-slide:
 | `N` | Toggle slide notes / subtitle |
 | `G` | Toggle thumbnail grid overview |
 | `F` | Toggle fullscreen mode |
+| 🎵 Button | Toggle Web Audio spectrum visualizer & bass slide bounce |
 
 ---
 
