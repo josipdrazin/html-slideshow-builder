@@ -1,3 +1,17 @@
+# Generated presentation outputs
 presentation.html
+
+# Python packaging & editable install metadata
+*.egg-info/
+build/
+dist/
+
+# Python cache & virtual environments
 __pycache__/
 *.py[cod]
+.venv/
+venv/
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "html-slideshow-builder"
+version = "0.2.0"
+description = "A lightweight, portable HTML slideshow builder with a symbolic 2D grid DSL and live code extraction."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "josipdrazin" }
+]
+dependencies = [
+    "Pillow>=10.0.0"
+]
+
+[project.scripts]
+html-slideshow = "html_slideshow_builder.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["html_slideshow_builder*"]
+
+[tool.setuptools.package-data]
+html_slideshow_builder = ["*.html", "assets/*", "themes/*"]

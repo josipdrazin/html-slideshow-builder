@@ -8,41 +8,75 @@ Built for **schools, programming lessons, and offline technical walkthroughs**�
 
 ## Key Features
 
-* **100% Portable Single-File Output:** Crops, converts to WebP, and embeds images directly as Base64 data URIs—share `presentation.html` on a USB drive, school LMS, or offline PC with zero broken links.
+* **100% Portable Single-File Output:** Crops, converts to WebP, and embeds images directly as Base64 data URIs (and SVGs as compact UTF-8 data URIs)—share `presentation.html` on a USB drive, school LMS, or offline PC with zero broken links.
 * **Symbolic 2D Grid DSL (`|` & `/`):** Arrange images, code blocks, and text into nested bento layouts without touching CSS.
 * **Live Code Extraction:** Pull specific line ranges or `#region` tags straight from real source files (`codeFile` + `codeLines`) with one-click **Copy** buttons on every code pane.
 * **Build-Time Image Cropping:** Focus on specific UI menus or dialogs (`15% 0% 60% 25%`) while clicking any image opens the full uncropped view in a native `<dialog>` lightbox.
 * **Interactive Zoom & Pan:** Enable scroll-wheel zoom and drag-to-pan (`"zoom": true`) on diagrams and dense screenshots.
+* **Live Watch Mode (`--watch`):** Automatically rebuilds `presentation.html` whenever you save `slides.json`, source code files, or images.
+* **Custom Backgrounds & Ambient Overlays:** Set any CSS `"background"` and optionally enable built-in `"ambient"` particle overlays (`"snow"`, `"leaves"`, `"starfield"`, `"confetti"`, or your own `.html` snippet).
 * **Library-Agnostic Plugin Hooks:** Drop in Mermaid, Chart.js, KaTeX, or custom stylesheets via `"scripts"` and `"onRender"` without modifying the compiler.
+
+---
+
+## Project Structure
+
+```text
+html-slideshow-builder/
+├── html_slideshow_builder/
+│   ├── __init__.py         # Package exports & version
+│   ├── __main__.py         # CLI entry point & `--watch` loop (`python -m html_slideshow_builder`)
+│   ├── builder.py          # Asset pipeline, WebP encoding, code extraction, ambient presets
+│   └── template.html       # Self-contained HTML/CSS/JS player template
+├── make_html_slideshow.py  # Convenience CLI wrapper
+├── pyproject.toml          # Package metadata & `html-slideshow` CLI entry point
+├── examples/               # Ready-to-run starter deck
+├── LICENSE                 # MIT License
+└── README.md
+```
 
 ---
 
 ## Quick Start
 
-### 1. Requirements
-* **Python 3.10+**
-* **Pillow** (for build-time cropping & WebP optimization):
-  ```bash
-  pip install pillow
-  ```
-
-### 2. Generate Your First Deck
-Point the script at any folder containing images (`.png`, `.jpg`, `.webp`, `.svg`, `.gif`):
+### 1. Installation
+Requires **Python 3.10+**. Clone the repository and install it in editable mode (which installs **Pillow** automatically and registers the `html-slideshow` command):
 
 ```bash
-python make_html_slideshow.py ./my_slides --grid
+git clone https://github.com
+cd html-slideshow-builder
+pip install -e .
+```
+
+*(Alternatively, if you prefer running directly without installing the package, install Pillow via `pip install pillow` and run `python make_html_slideshow.py`.)*
+
+### 2. Generate & Watch Your Deck
+Point the CLI at any folder containing images (`.png`, `.jpg`, `.webp`, `.svg`, `.gif`):
+
+```bash
+html-slideshow ./examples --grid
+
+# Auto-rebuild whenever slides.json, images, or code files change:
+html-slideshow ./examples --grid --watch
+
+# Or run via Python module / wrapper script:
+python -m html_slideshow_builder ./examples --grid
+python make_html_slideshow.py ./examples --grid
 ```
 
 * If `slides.json` does not exist yet, the script automatically generates a starter `slides.json` from your images (and any matching `.txt` sidecar notes).
-* Edit `slides.json` to customize layouts, code snippets, crops, and animations, then re-run the command to rebuild `presentation.html`.
+* Edit `slides.json` to customize layouts, code snippets, crops, and animations, then re-run (or use `--watch`) to rebuild `presentation.html`.
 
 ### CLI Flags
 
 | Flag | Description |
 | :--- | :--- |
 | `target` | Path to the folder containing `slides.json` and images (defaults to `.`) |
+| `-o`, `--output` | Output HTML filename (default: `presentation.html`) |
 | `--grid` | Enables the **Grid (`G`)** thumbnail overview button |
 | `--review` | Prepends source filenames (`[Slide_01.png]`) to slide titles while sorting/organizing |
+| `-t`, `--template` | Custom HTML template filename or path |
+| `-w`, `--watch` | Watch target folder for file changes and rebuild automatically |
 
 ---
 
@@ -65,11 +99,13 @@ The JSON DSL uses universal symbols so layouts, proportions, line ranges, and cr
 ## `slides.json` Reference
 
 ### Root Configuration
-Wrap your slides in a root object to configure global options and external libraries:
+Wrap your slides in a root object to configure global options, backgrounds, ambient effects, and external libraries:
 
 ```json
 {
   "grid": true,
+  "background": "#0b0d14",
+  "ambient": "starfield",
   "anim": "fade:step:reveal=100",
   "scripts": ["mermaid.min.js", "mermaid-dark.css"],
   "initScript": "mermaid.initialize({ startOnLoad: false, theme: 'dark' });",
@@ -78,6 +114,17 @@ Wrap your slides in a root object to configure global options and external libra
   ]
 }
 ```
+
+#### Background & Ambient Options
+* **`"background"`:** Any valid CSS `background` value (default: `"#111111"`), such as a hex color (`"#0b0d14"`), gradient (`"linear-gradient(135deg, #0f172a, #1e293b)"`), or CSS `url(...)`.
+* **`"ambient"`:** Optional decorative overlay rendered behind/around the stage:
+  * `"starfield"` — Subtle twinkling night-sky stars across the background.
+  * `"snow"` — Falling snowflakes with an animated Santa squirrel perched on the top-left corner of the slide frame.
+  * `"leaves"` — Gently drifting autumn leaves across the viewport.
+  * `"confetti"` — Falling colorful confetti ribbons for celebration or closing slides.
+  * `"custom.html"` — Path to a local `.html` snippet inside the presentation folder, or raw inline HTML/CSS/JS.
+
+---
 
 ### Slide Patterns
 

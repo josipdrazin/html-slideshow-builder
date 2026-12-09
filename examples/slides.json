@@ -1,5 +1,7 @@
 {
   "grid": true,
+  "background": "#0b0d14",
+  "ambient": "starfield",
   "anim": "fade:step:reveal=120",
   "slides": [
     {
