@@ -15,7 +15,7 @@ Built for **schools, programming lessons, and offline technical walkthroughs**�
 * **Interactive Zoom & Pan:** Enable scroll-wheel zoom and drag-to-pan (`"zoom": true`) on diagrams and dense screenshots.
 * **Live Watch Mode (`--watch`):** Automatically rebuilds `presentation.html` whenever you save `slides.json`, source code files, or images.
 * **Custom Backgrounds & Ambient Overlays:** Set any CSS `"background"` and optionally enable built-in `"ambient"` particle overlays (`"snow"`, `"leaves"`, `"starfield"`, `"confetti"`, or your own `.html` snippet).
-* **Web Audio Visualizer (`🎵`):** Real-time frequency spectrum bars and bass-reactive slide bounce powered by the browser's Web Audio API—supports a built-in zero-dependency `"synth"` preset, embedded audio files (`.mp3`, `.wav`, `.ogg`), or live microphone input.
+* **Web Audio Visualizer (`🎵`):** Real-time frequency spectrum bars and bass-reactive slide bounce powered by the browser's Web Audio API—supports a built-in `"synth"` preset, multi-track inline JSON synthesis (`JsonSynth`), RTTTL ringtone strings, embedded audio files (`.mp3`, `.wav`, `.ogg`), or live microphone input.
 * **Library-Agnostic Plugin Hooks:** Drop in Mermaid, Chart.js, KaTeX, or custom stylesheets via `"scripts"` and `"onRender"` without modifying the compiler.
 
 ---
@@ -93,6 +93,7 @@ The JSON DSL uses universal symbols so layouts, proportions, line ranges, and cr
 | **`:n`** | Column **width** weight | `"code:35 \| img:65"` |
 | **`::n`** / **`::auto`** | Row **height** weight or shrink-to-fit | `"text::auto / img"` |
 | **`,`** & **`-`** | Include/exclude **source code lines** | `"108-141, -139"` |
+| **`#region`** | Extract named **region block** (`codeRegion`) | `"codeRegion": "my_block"` |
 | **`x% y% w% h%`** | Crop rectangle (`left top width height`) | `"15% 0% 60% 25%"` |
 
 ---
