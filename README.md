@@ -6,6 +6,10 @@ Built for **schools, programming lessons, and offline technical walkthroughs**â€
 
 ---
 
+[![Offline documentation viewer - Notepad++ plugin](https://img.youtube.com/vi/nJzp9j0UB64/maxresdefault.jpg)](https://youtu.be/nJzp9j0UB64)
+
+---
+
 ## Key Features
 
 * **100% Portable Single-File Output:** Crops, converts to WebP, and embeds images directly as Base64 data URIs (and SVGs as compact UTF-8 data URIs)â€”share `presentation.html` on a USB drive, school LMS, or offline PC with zero broken links.
