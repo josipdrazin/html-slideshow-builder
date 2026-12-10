@@ -20,8 +20,6 @@ def snapshot_mtimes(folder: Path, out_name: str) -> dict[Path, float]:
 					pass
 	return state
 
-
-
 def main():
 	parser = argparse.ArgumentParser(description="Build a self-contained HTML slideshow from a folder of images and slides.json.")
 	parser.add_argument("target", nargs="?", default=".", help="Target directory containing slides.json and images (default: current directory)")
@@ -30,7 +28,22 @@ def main():
 	parser.add_argument("--review", action="store_true", default=False, help="Prepend source image filenames to slide titles")
 	parser.add_argument("-t", "--template", default="", help="Custom HTML template filename or path")
 	parser.add_argument("-w", "--watch", action="store_true", default=False, help="Watch folder for changes and rebuild automatically")
+	parser.add_argument("--ui", action="store_true", default=False, help="Launch local Web UI editor")
+	parser.add_argument("-p", "--port", type=int, default=8765, help="Local Web UI port (default: 8765)")
 	args = parser.parse_args()
+
+	if args.ui:
+		from .ui_server import run_ui
+		run_ui(
+			args.target,
+			out_html=args.output,
+			enable_grid=args.grid,
+			review=args.review,
+			template=args.template,
+			watch=args.watch,
+			port=args.port,
+		)
+		return
 
 	build_presentation(args.target, out_html=args.output, enable_grid=args.grid, review=args.review, template=args.template)
 
@@ -50,7 +63,6 @@ def main():
 						print(f"Rebuild error: {ex}")
 		except KeyboardInterrupt:
 			print("\nStopped watching.")
-
 
 if __name__ == "__main__":
 	main()
