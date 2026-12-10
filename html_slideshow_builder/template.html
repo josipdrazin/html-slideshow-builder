@@ -294,13 +294,13 @@ button.active { background: #0078d7; border-color: #1c97ea; }
 
 /* At the bottom of <style> */
 :root {
-  --default-bg: __BACKGROUND__;
+	--default-bg: __BACKGROUND__;
 }
 
 body {
-  background-color: transparent;
-  background: var(--slide-bg, var(--default-bg));
-  transition: background 0.4s ease;
+	background-color: transparent;
+	background: var(--slide-bg, var(--default-bg));
+	transition: background 0.4s ease;
 }
 
 
@@ -347,6 +347,8 @@ __EXTRA_HEAD__
 
 
 <script>
+
+
 	let zoomScale = 1, panX = 0, panY = 0;
 	const viewportEl = document.getElementById("text-slide-viewport");
 	const slideBodyEl = document.getElementById("text-slide-body");
@@ -603,9 +605,8 @@ __EXTRA_HEAD__
 			return match;
 		});
 	}
-
 	
-
+	// SECTION: buildSplitPanes
 	function buildSplitPanes(s) {
 		splitContainerEl.innerHTML = "";
 		activeSplitResets = [];
@@ -722,7 +723,7 @@ __EXTRA_HEAD__
 
 		splitContainerEl.appendChild(renderNode(rawVariant));
 	}
-
+	
 	function render() {
 		resetZoom();
 		if (!slides.length) return;
@@ -848,6 +849,172 @@ __EXTRA_HEAD__
 	});
 
 	render();
+	// SECTION: AUDIO BEGIN
+	class JsonSynth {
+		constructor(ctx, destination) {
+			this.ctx = ctx;
+			this.dest = destination || ctx.destination;
+			this.isPlaying = false;
+			this.timers = [];
+			this.activeNodes = new Set();
+		}
+
+		// Convert "C#4", "Bb3", or "440" -> frequency in Hz (null for rests)
+		static parseFreq(token) {
+			if (token === null || token === undefined) return null;
+			if (typeof token === 'number') return token > 0 ? token : null;
+
+			const str = String(token).trim();
+			if (!str || str === '-' || str === '0') return null;
+
+			// Raw numeric Hz string (e.g. "440" or "65.41")
+			if (/^\d+(\.\d+)?$/.test(str)) {
+				const hz = parseFloat(str);
+				return hz > 0 ? hz : null;
+			}
+
+			// Scientific pitch notation: C4, F#3, Bb5
+			const m = str.match(/^([A-Ga-g])([#b]?)(-?\d+)$/);
+			if (!m) return null;
+
+			const semitones = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+			let note = semitones[m[1].toLowerCase()];
+			if (m[2] === '#') note += 1;
+			if (m[2] === 'b') note -= 1;
+
+			const octave = parseInt(m[3], 10);
+			const midi = (octave + 1) * 12 + note; // C4 = 60, A4 = 69
+			return 440 * Math.pow(2, (midi - 69) / 12);
+		}
+
+		// Parse "C4:8." or ["C4", "E4", "G4"] -> { freqs: number[], beats: number }
+		static parseStep(step) {
+			const parseDuration = (durStr) => {
+				if (!durStr) return 1; // Default: 1 beat (quarter note)
+				const dotted = durStr.endsWith('.');
+				const denom = parseFloat(dotted ? durStr.slice(0, -1) : durStr) || 4;
+				const beats = 4 / denom;
+				return dotted ? beats * 1.5 : beats;
+			};
+
+			if (Array.isArray(step)) {
+				let beats = 1;
+				const freqs = [];
+				for (const item of step) {
+					const [pitchPart, durPart] = String(item).split(':');
+					if (durPart) beats = parseDuration(durPart);
+					const hz = JsonSynth.parseFreq(pitchPart);
+					if (hz) freqs.push(hz);
+				}
+				return { freqs, beats };
+			}
+
+			const [pitchPart, durPart] = String(step).split(':');
+			const hz = JsonSynth.parseFreq(pitchPart);
+			return {
+				freqs: hz ? [hz] : [],
+				beats: parseDuration(durPart)
+			};
+		}
+
+		// Normalize track notes string or array into scheduled events
+		static compileTrack(track, bpm) {
+			const secPerBeat = 60 / (bpm || 120);
+			const rawTokens = Array.isArray(track.notes)
+				? track.notes
+				: String(track.notes || '')
+						.replace(/\|/g, ' ')
+						.trim()
+						.split(/\s+/)
+						.filter(Boolean);
+
+			let cursor = 0;
+			const events = [];
+			for (const tok of rawTokens) {
+				const { freqs, beats } = JsonSynth.parseStep(tok);
+				const duration = beats * secPerBeat;
+				if (freqs.length) {
+					events.push({ time: cursor, duration, freqs });
+				}
+				cursor += duration;
+			}
+			return { events, totalDuration: cursor };
+		}
+
+		play(song) {
+			this.stop();
+			if (this.ctx.state === 'suspended') this.ctx.resume();
+			this.isPlaying = true;
+
+			const bpm = song.bpm || 120;
+			const loop = song.loop !== false;
+			const tracks = (song.tracks || []).map(t => ({
+				cfg: t,
+				...JsonSynth.compileTrack(t, bpm)
+			}));
+
+			const loopDuration = Math.max(0.1, ...tracks.map(t => t.totalDuration));
+
+			const scheduleIteration = (startTime) => {
+				if (!this.isPlaying) return;
+
+				for (const { cfg, events } of tracks) {
+					const wave = cfg.wave || 'triangle';
+					const peakGain = cfg.gain ?? 0.25;
+					const attack = cfg.attack ?? 0.015;
+					const release = cfg.release ?? 0.08;
+
+					for (const ev of events) {
+						const noteStart = startTime + ev.time;
+						const noteEnd = noteStart + Math.max(0.03, ev.duration * 0.92);
+						const perVoiceGain = peakGain / Math.sqrt(ev.freqs.length);
+
+						for (const hz of ev.freqs) {
+							const osc = this.ctx.createOscillator();
+							const env = this.ctx.createGain();
+
+							osc.type = wave;
+							osc.frequency.setValueAtTime(hz, noteStart);
+
+							// Smooth attack & release to eliminate Web Audio clicks
+							env.gain.setValueAtTime(0.0001, noteStart);
+							env.gain.exponentialRampToValueAtTime(perVoiceGain, noteStart + attack);
+							env.gain.setValueAtTime(perVoiceGain, Math.max(noteStart + attack, noteEnd - release));
+							env.gain.exponentialRampToValueAtTime(0.0001, noteEnd);
+
+							osc.connect(env);
+							env.connect(this.dest);
+
+							osc.start(noteStart);
+							osc.stop(noteEnd + 0.01);
+
+							this.activeNodes.add(osc);
+							osc.onended = () => this.activeNodes.delete(osc);
+						}
+					}
+				}
+
+				if (loop) {
+					const nextStart = startTime + loopDuration;
+					const waitMs = Math.max(10, (nextStart - this.ctx.currentTime - 0.1) * 1000);
+					const id = setTimeout(() => scheduleIteration(nextStart), waitMs);
+					this.timers.push(id);
+				}
+			};
+
+			scheduleIteration(this.ctx.currentTime + 0.05);
+		}
+
+		stop() {
+			this.isPlaying = false;
+			this.timers.forEach(clearTimeout);
+			this.timers = [];
+			for (const osc of this.activeNodes) {
+				try { osc.stop(); } catch (_) {}
+			}
+			this.activeNodes.clear();
+		}
+	}
 	
 	const audioSrc = __AUDIO_SRC__;
 	const btnAudio = document.getElementById("btn-audio");
@@ -870,7 +1037,48 @@ __EXTRA_HEAD__
 			if (el) el.style.transform = "";
 		});
 		if (synthTimer) { clearInterval(synthTimer); synthTimer = null; }
+		if (jsonSynth) {
+			jsonSynth.stop();
+			jsonSynth = null;
+		}
 	}
+	
+	function playRTTTL(rtttl, ctx, dest, loop = true) {
+	const [name, header, body] = rtttl.split(':');
+	const cfg = Object.fromEntries(header.split(',').map(p => p.trim().split('=')));
+	const defDur = +cfg.d || 4, defOct = +cfg.o || 6, bpm = +cfg.b || 63;
+	const notes = { c:0, 'c#':1, d:2, 'd#':3, e:4, f:5, 'f#':6, g:7, 'g#':8, a:9, 'a#':10, b:11 };
+	let active = true, timer = null, oscs = new Set();
+
+	const run = () => {
+		if (!active) return;
+		let t = ctx.currentTime + 0.05;
+		for (const tok of body.split(',')) {
+			const m = tok.trim().match(/^(\d+)?([a-hp]#?)(\.?)+(\d+)?$/i);
+			if (!m) continue;
+			const dur = (240 / bpm) / (+m[1] || defDur) * (tok.includes('.') ? 1.5 : 1);
+			const pitch = m[2].toLowerCase();
+			if (pitch !== 'p') {
+				const oct = (+m[4] || defOct) - 1;
+				const hz = 440 * Math.pow(2, ((oct * 12 + notes[pitch]) - 69) / 12);
+				const osc = ctx.createOscillator(), g = ctx.createGain();
+				osc.type = 'triangle';
+				osc.frequency.setValueAtTime(hz, t);
+				g.gain.setValueAtTime(0.25, t);
+				g.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.92);
+				osc.connect(g); g.connect(dest);
+				osc.start(t); osc.stop(t + dur);
+				oscs.add(osc); osc.onended = () => oscs.delete(osc);
+			}
+			t += dur;
+		}
+		if (loop) timer = setTimeout(run, Math.max(10, (t - ctx.currentTime - 0.1) * 1000));
+	};
+	run();
+	return { stop: () => { active = false; clearTimeout(timer); oscs.forEach(o => { try { o.stop(); } catch {} }); } };
+}
+
+	let jsonSynth = null; // Declare right alongside audioCtx, audioEl, synthTimer
 
 	async function startAudioViz() {
 		try {
@@ -888,7 +1096,6 @@ __EXTRA_HEAD__
 					if (!audioCtx || !audioActive) return;
 					const now = audioCtx.currentTime;
 
-					// Punchy bass note every 2 steps (drives slide jump)
 					if (step % 2 === 0) {
 						const bOsc = audioCtx.createOscillator();
 						const bGain = audioCtx.createGain();
@@ -902,7 +1109,6 @@ __EXTRA_HEAD__
 						bOsc.stop(now + 0.45);
 					}
 
-					// High arpeggio chime every step
 					const aOsc = audioCtx.createOscillator();
 					const aGain = audioCtx.createGain();
 					aOsc.type = "sine";
@@ -920,7 +1126,17 @@ __EXTRA_HEAD__
 				analyser.connect(audioCtx.destination);
 				playStep();
 				synthTimer = setInterval(playStep, 250);
-			} else if (audioSrc) {
+			} else if (audioSrc !== null && typeof audioSrc === "object") {
+				// 2. JSON object synth
+				jsonSynth = new JsonSynth(audioCtx, analyser);
+				analyser.connect(audioCtx.destination);
+				jsonSynth.play(audioSrc);
+			} else if (typeof audioSrc === "string" && audioSrc.includes(":") && !/^(data:|https?:|file:|blob:)/i.test(audioSrc)) {
+				// 3. RTTTL string (must come BEFORE the generic <audio> branch!)
+				jsonSynth = playRTTTL(audioSrc, audioCtx, analyser);
+				analyser.connect(audioCtx.destination);
+			} else if (typeof audioSrc === "string" && audioSrc) {
+				// 4. Audio file path, http URL, or data:audio/... URI
 				audioEl = new Audio(audioSrc);
 				audioEl.loop = true;
 				const srcNode = audioCtx.createMediaElementSource(audioEl);
@@ -982,6 +1198,7 @@ __EXTRA_HEAD__
 	if (btnAudio) {
 		btnAudio.onclick = () => audioActive ? stopAudioViz() : startAudioViz();
 	}
+	// SECTION: AUDIO END
 
 </script>
 __AMBIENT__

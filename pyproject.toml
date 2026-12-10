@@ -23,4 +23,4 @@ html-slideshow = "html_slideshow_builder.__main__:main"
 include = ["html_slideshow_builder*"]
 
 [tool.setuptools.package-data]
-html_slideshow_builder = ["*.html", "assets/*", "themes/*"]
+html_slideshow_builder = ["*.html"]
