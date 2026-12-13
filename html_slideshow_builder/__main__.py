@@ -50,16 +50,17 @@ def run_build(args):
 def main():
 	parser = argparse.ArgumentParser(description="Build a self-contained HTML slideshow from a folder of images and slides.json.")
 	parser.add_argument("target", nargs="?", default=".", help="Target directory containing slides.json and images (default: current directory)")
-	parser.add_argument("-o", "--output", default="presentation.html", help="Output HTML filename (default: presentation.html)")
+	parser.add_argument("-o", "--output", default="", help="Output HTML filename (default: presentation.html)")
 	parser.add_argument("--grid", action="store_true", default=False, help="Enable thumbnail grid overview button")
 	parser.add_argument("--review", action="store_true", default=False, help="Prepend source image filenames to slide titles")
 	parser.add_argument("-t", "--template", default="", help="Custom HTML template filename or path")
 	parser.add_argument("-w", "--watch", action="store_true", default=False, help="Watch folder for changes and rebuild automatically")
-	parser.add_argument("--article", action="store_true", default="", help="Also build a single-page article HTML filename (e.g. article.html)")
-	parser.add_argument("--pdf", action="store_true", default="", help="Also build a PDF via system Edge/Chrome (e.g. presentation.pdf)")
+	parser.add_argument("--article", nargs="?", const=True, default=False, help="Also build a single-page article HTML filename (e.g. article.html)")
+	parser.add_argument("--pdf", nargs="?", const=True, default=False, help="Also build a PDF via system Edge/Chrome (e.g. presentation.pdf)")
 	parser.add_argument("--pdf-mode", choices=["article", "slides"], default="article", help="PDF layout mode: article (default) or slides (1280x720)")
-	parser.add_argument("--pptx", action="store_true", default="", help="Also build a PowerPoint deck (e.g. presentation.pptx)")
+	parser.add_argument("--pptx", nargs="?", const=True, default=False, help="Also build a PowerPoint deck (e.g. presentation.pptx)")
 	parser.add_argument("--pptx-mode", choices=["snapshot", "editable"], default="editable", help="PPTX mode: snapshot (default) or editable (dom-to-pptx)")
+	parser.add_argument("--browser", default="", help="Path or name of a Chromium browser binary to use for PDF/PPTX export",)
 
 
 	args = parser.parse_args()
