@@ -5,9 +5,7 @@ A lightweight, single-file presentation engine written in Python that compiles i
 Built for **schools, programming lessons, and offline technical walkthroughs**—zero web servers, zero Node.js toolchains, and a visual, language-independent symbolic syntax (`/ | : :: , - %`) that anyone can learn in minutes.
 
 ---
-
-[![Offline documentation viewer - Notepad++ plugin](https://youtube.com)](https://youtu.be)
-
+[![Offline documentation viewer - Notepad++ plugin](https://img.youtube.com/vi/nJzp9j0UB64/maxresdefault.jpg)](https://youtu.be/nJzp9j0UB64)
 ---
 
 ## Key Features
