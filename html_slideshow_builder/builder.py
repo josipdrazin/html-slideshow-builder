@@ -83,14 +83,20 @@ def process_and_encode(folder: Path, rel_name: str, crop_spec: str = "", use_web
 
 def _ordered_slide_blocks(slide: dict) -> list[tuple[str, str, str]]:
 	"""Return ordered list of (kind, title, content) blocks following the slide's variant string."""
-	variant = slide.get("variant", "")
-	bodies = list(slide.get("body", []))
-	codes = list(slide.get("code", []))
-	code_titles = list(slide.get("codeTitle", []))
-	srcs = list(slide.get("src", []))
+	def _as_list(val) -> list:
+		if not val:
+			return []
+		return list(val) if isinstance(val, list) else [val]
 
-	# Extract tokens like 'code', 'img', 'text' from variant DSL (e.g. "code | img / text::auto")
-	tokens = re.findall(r"\b(code|img|text)\b", variant.lower())
+	variant = slide.get("variant", "")
+	bodies = _as_list(slide.get("body", []))
+	codes = _as_list(slide.get("code", []))
+	code_titles = _as_list(slide.get("codeTitle", []))
+	srcs = _as_list(slide.get("src", []))
+
+	# Match 'code', 'img', 'image', or 'text' tokens even when followed by :weight or ::auto
+	tokens = re.findall(r"(?<![a-zA-Z0-9_-])(code|img|image|text)(?![a-zA-Z0-9_-])", variant.lower())
+	tokens = ["img" if t == "image" else t for t in tokens]
 	if not tokens:
 		tokens = (["text"] * len(bodies)) + (["code"] * len(codes)) + (["img"] * len(srcs))
 
