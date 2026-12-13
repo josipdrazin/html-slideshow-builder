@@ -610,56 +610,27 @@ __EXTRA_HEAD__
 	function buildSplitPanes(s) {
 		splitContainerEl.innerHTML = "";
 		activeSplitResets = [];
-		const rawVariant = s.variant || ((s.code && s.code.length) ? "code|img" : "img");
 
 		const imgQueue = Array.isArray(s.src) ? [...s.src] : (s.src ? [s.src] : []);
 		const textQueue = Array.isArray(s.body) ? [...s.body] : (s.body ? [s.body] : []);
 		const codeQueue = Array.isArray(s.code) ? [...s.code] : (s.code ? [s.code] : []);
 		const titleQueue = Array.isArray(s.codeTitle) ? [...s.codeTitle] : (s.codeTitle ? [s.codeTitle] : []);
 
-		function renderNode(expr) {
-			let clean = expr.trim();
-			let weightFlex = "1 1 0";
-
-			const hasTopOps = splitTopLevel(clean, "|").length > 1 || splitTopLevel(clean, "/").length > 1;
-			if (!hasTopOps) {
-				const wMatch = clean.match(/^(.*?)\s*::?\s*(auto|\d+(?:\.\d+)?)$/i);
-				if (wMatch) {
-					clean = wMatch[1].trim();
-					const wVal = wMatch[2].toLowerCase();
-					weightFlex = (wVal === "auto") ? "0 0 auto" : `${parseFloat(wVal) || 1} 1 0`;
-
-				}
-			}
-
-			if (clean.startsWith("(") && clean.endsWith(")")) {
-				clean = clean.slice(1, -1).trim();
-			}
-
-			const cols = splitTopLevel(clean, "|");
-			if (cols.length > 1) {
+		function renderLayoutNode(node) {
+			if (node.children) {
 				const wrap = document.createElement("div");
-				wrap.className = "split-group-row";
-				wrap.style.flex = weightFlex;
-				cols.forEach(c => wrap.appendChild(renderNode(c)));
+				wrap.className = node.dir === "row" ? "split-group-row" : "split-group-col";
+				wrap.style.flex = node.flex || "1 1 0";
+				node.children.forEach(child => wrap.appendChild(renderLayoutNode(child)));
 				return wrap;
 			}
 
-			const rows = splitTopLevel(clean, "/");
-			if (rows.length > 1) {
-				const wrap = document.createElement("div");
-				wrap.className = "split-group-col";
-				wrap.style.flex = weightFlex;
-				rows.forEach(r => wrap.appendChild(renderNode(r)));
-				return wrap;
-			}
-
-			const kind = clean.toLowerCase();
 			const pane = document.createElement("div");
 			pane.className = "split-pane";
-			pane.style.flex = weightFlex;
+			pane.style.flex = node.flex || "1 1 0";
+			if (node.auto) pane.classList.add("split-pane-auto");
 
-			if (kind === "img" || kind === "image") {
+			if (node.kind === "img") {
 				pane.classList.add("split-pane-img");
 				const imgSrc = imgQueue.shift();
 				if (imgSrc) {
@@ -676,7 +647,7 @@ __EXTRA_HEAD__
 						pane.appendChild(im);
 					}
 				}
-			} else if (kind === "code") {
+			} else if (node.kind === "code") {
 				const snippet = codeQueue.shift() || "";
 				const cTitle = titleQueue.shift() || "Code";
 
@@ -704,7 +675,7 @@ __EXTRA_HEAD__
 
 				pane.appendChild(bar);
 				pane.appendChild(pre);
-			} else if (kind === "text" || kind === "mermaid") {
+			} else if (node.kind === "text" || node.kind === "mermaid") {
 				pane.classList.add("split-pane-text");
 				const contentHtml = textQueue.shift() || "";
 				if (s.zoom) {
@@ -721,8 +692,10 @@ __EXTRA_HEAD__
 			return pane;
 		}
 
-		splitContainerEl.appendChild(renderNode(rawVariant));
+		const rootLayout = s.layout || { kind: "img", flex: "1 1 0", auto: false };
+		splitContainerEl.appendChild(renderLayoutNode(rootLayout));
 	}
+
 	
 	function render() {
 		resetZoom();

@@ -2,46 +2,43 @@ import re
 import json
 import base64
 import mimetypes
-import math
-import wave
 import struct
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import html as html_lib
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
 from PIL import Image
 from .presets import AMBIENT_PRESETS
+from .dsl import parse_variant, parse_crop_spec, resolve_code
 
-def make_synth_wav_uri(duration_sec: float = 4.0, sample_rate: int = 22050) -> str:
-	"""Generate a self-contained looping bass + arpeggio WAV data URI for testing the audio visualizer."""
-	buf = BytesIO()
-	with wave.open(buf, "wb") as wf:
-		wf.setnchannels(1)
-		wf.setsampwidth(2)
-		wf.setframerate(sample_rate)
 
-		frames = bytearray()
-		bass_notes = [65.41, 65.41, 82.41, 98.00]      # C2, C2, E2, G2 (drives slide jump)
-		arp_notes = [261.63, 329.63, 392.00, 523.25]   # C4, E4, G4, C5 (lights up mid/high bars)
+_TOKEN_RE = re.compile(
+	r"(?P<comment>//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|<!--[\s\S]*?-->)"
+	r"|(?P<string>\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)"
+	r"|(?P<keyword>\b(?:def|class|return|import|from|as|if|elif|else|for|while|in|is|not|and|or|try|except|finally|with|async|await|yield|lambda|pass|break|continue|True|False|None|function|const|let|var|new|typeof|instanceof|switch|case|default|throw|catch|this|super|extends|export|default|public|private|static|void|int|float|bool|string|struct|enum|null|undefined|true|false)\b)"
+	r"|(?P<number>\b0x[\da-fA-F]+\b|\b\d+(?:\.\d+)?\b)"
+	r"|(?P<func>\b[a-zA-Z_]\w*(?=\s*\())"
+)
 
-		for i in range(int(duration_sec * sample_rate)):
-			t = i / sample_rate
-			beat_pos = (t * 2.0) % 1.0
-			step_idx = int(t * 2.0)
-
-			b_freq = bass_notes[step_idx % len(bass_notes)]
-			a_freq = arp_notes[int(t * 4.0) % len(arp_notes)]
-
-			b_env = max(0.0, 1.0 - beat_pos * 1.35)
-			a_env = max(0.0, 1.0 - ((t * 4.0) % 1.0) * 1.6)
-
-			bass = 0.65 * b_env * math.sin(2.0 * math.pi * b_freq * t)
-			arp = 0.25 * a_env * math.sin(2.0 * math.pi * a_freq * t)
-			sample = int(max(-32767, min(32767, (bass + arp) * 22000)))
-			frames.extend(struct.pack("<h", sample))
-
-		wf.writeframes(bytes(frames))
-
-	return "data:audio/wav;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+def highlight_code(code: str) -> str:
+	"""Single-pass HTML-safe syntax highlighter for Python, JS, C-like, and config snippets."""
+	out = []
+	last = 0
+	for m in _TOKEN_RE.finditer(code):
+		if m.start() > last:
+			out.append(html_lib.escape(code[last:m.start()]))
+		kind = m.lastgroup
+		tok = html_lib.escape(m.group(0))
+		out.append(f'<span class="tok-{kind}">{tok}</span>')
+		last = m.end()
+	if last < len(code):
+		out.append(html_lib.escape(code[last:]))
+	return "".join(out)
 
 def process_and_encode(folder: Path, rel_name: str, crop_spec: str = "", use_webp: bool = True) -> str:
 	if not rel_name or rel_name.startswith("data:"):
@@ -67,36 +64,9 @@ def process_and_encode(folder: Path, rel_name: str, crop_spec: str = "", use_web
 		return f"data:{mime};base64,{b64}"
 
 	with Image.open(img_path) as im:
-		if crop_spec:
-			spec = crop_spec.strip().lower()
-			W, H = im.size
-			box = None
-
-			edge_m = re.match(r"^(top|bottom|left|right)\s*:\s*(\d+(?:\.\d+)?)%?$", spec)
-			if edge_m:
-				edge = edge_m.group(1)
-				pct = min(100.0, max(1.0, float(edge_m.group(2)))) / 100.0
-				if edge == "top":
-					box = (0, 0, W, int(H * pct))
-				elif edge == "bottom":
-					box = (0, int(H * (1.0 - pct)), W, H)
-				elif edge == "left":
-					box = (0, 0, int(W * pct), H)
-				elif edge == "right":
-					box = (int(W * (1.0 - pct)), 0, W, H)
-			else:
-				nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", spec)]
-				if len(nums) >= 4:
-					x_pct, y_pct, w_pct, h_pct = nums[:4]
-					left = int(W * max(0.0, x_pct) / 100.0)
-					top = int(H * max(0.0, y_pct) / 100.0)
-					right = int(W * min(100.0, x_pct + w_pct) / 100.0)
-					bottom = int(H * min(100.0, y_pct + h_pct) / 100.0)
-					if right > left and bottom > top:
-						box = (left, top, right, bottom)
-
-			if box:
-				im = im.crop(box)
+		box = parse_crop_spec(crop_spec, *im.size)
+		if box:
+			im = im.crop(box)
 
 		im.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
 
@@ -111,90 +81,248 @@ def process_and_encode(folder: Path, rel_name: str, crop_spec: str = "", use_web
 		b64 = base64.b64encode(buf.getvalue()).decode("ascii")
 		return f"data:{mime};base64,{b64}"
 
+def _ordered_slide_blocks(slide: dict) -> list[tuple[str, str, str]]:
+	"""Return ordered list of (kind, title, content) blocks following the slide's variant string."""
+	variant = slide.get("variant", "")
+	bodies = list(slide.get("body", []))
+	codes = list(slide.get("code", []))
+	code_titles = list(slide.get("codeTitle", []))
+	srcs = list(slide.get("src", []))
 
-def resolve_code(folder: Path, entry: dict) -> tuple[list[str], list[str]]:
-	raw_code = entry.get("code", [])
-	raw_file = entry.get("codeFile", [])
-	raw_lines = entry.get("codeLines", [])
-	raw_region = entry.get("codeRegion", [])
-	raw_title = entry.get("codeTitle", [])
+	# Extract tokens like 'code', 'img', 'text' from variant DSL (e.g. "code | img / text::auto")
+	tokens = re.findall(r"\b(code|img|text)\b", variant.lower())
+	if not tokens:
+		tokens = (["text"] * len(bodies)) + (["code"] * len(codes)) + (["img"] * len(srcs))
 
-	if not raw_file and not raw_code:
-		return [], []
+	blocks = []
+	b_i = c_i = s_i = 0
+	for tok in tokens:
+		if tok == "text" and b_i < len(bodies):
+			blocks.append(("text", "", bodies[b_i]))
+			b_i += 1
+		elif tok == "code" and c_i < len(codes):
+			c_title = code_titles[c_i] if c_i < len(code_titles) else ""
+			blocks.append(("code", c_title, codes[c_i]))
+			c_i += 1
+		elif tok == "img" and s_i < len(srcs):
+			blocks.append(("img", "", srcs[s_i]))
+			s_i += 1
 
-	if not raw_file:
-		codes = [raw_code] if isinstance(raw_code, str) else list(raw_code)
-		titles = [raw_title] if isinstance(raw_title, str) else list(raw_title)
-		return codes, titles
+	# Append any remaining items not explicitly listed in variant
+	while b_i < len(bodies):
+		blocks.append(("text", "", bodies[b_i]))
+		b_i += 1
+	while c_i < len(codes):
+		c_title = code_titles[c_i] if c_i < len(code_titles) else ""
+		blocks.append(("code", c_title, codes[c_i]))
+		c_i += 1
+	while s_i < len(srcs):
+		blocks.append(("img", "", srcs[s_i]))
+		s_i += 1
 
-	files = [raw_file] if isinstance(raw_file, str) else list(raw_file)
-	lines_list = [raw_lines] if isinstance(raw_lines, str) else list(raw_lines)
-	regions_list = [raw_region] if isinstance(raw_region, str) else list(raw_region)
-	titles_list = [raw_title] if isinstance(raw_title, str) else list(raw_title)
+	return blocks
 
-	out_codes, out_titles = [], []
-	for idx, f_rel in enumerate(files):
-		src_path = (folder / f_rel).resolve()
-		title_val = titles_list[idx] if idx < len(titles_list) else Path(f_rel).name
-		out_titles.append(title_val)
+def _find_system_browser() -> str | None:
+	
+	"""Locate Microsoft Edge, Google Chrome, or Chromium on Windows/macOS/Linux."""
+	candidates = [
+		shutil.which("msedge"),
+		shutil.which("chrome"),
+		shutil.which("google-chrome"),
+		shutil.which("chromium"),
+		shutil.which("chromium-browser"),
+		r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+		r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+		r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+		r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+		os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+	]
+	for path in candidates:
+		if path and Path(path).is_file():
+			return str(path)
+	return None
 
-		if not src_path.is_file():
-			print(f"Warning: codeFile not found: {f_rel}")
-			out_codes.append(f"// File not found: {f_rel}")
-			continue
+def export_pptx_browser(
+	compiled_slides: list[dict],
+	deck_title: str,
+	pptx_path: Path,
+	pptx_mode: str = "snapshot",
+	deck_html: str = ""
+):
+	"""Export 1280x720 paginated slides to PPTX in 'snapshot' (default) or 'editable' (dom-to-pptx) mode."""
+	try:
+		from pptx import Presentation
+		from pptx.util import Inches
+	except ImportError:
+		print("Error: python-pptx is not installed. Run: pip install python-pptx")
+		return
 
-		lines = src_path.read_text(encoding="utf-8", errors="replace").splitlines()
-		reg_spec = regions_list[idx] if idx < len(regions_list) else ""
-		line_spec = lines_list[idx] if idx < len(lines_list) else ""
+	if pptx_mode == "editable":
+		import urllib.request
+		from http.server import BaseHTTPRequestHandler, HTTPServer
+		import threading
 
-		if reg_spec:
-			extracted, in_reg = [], False
-			for ln in lines:
-				if not in_reg and f"#region {reg_spec}" in ln:
-					in_reg = True
-					continue
-				if in_reg:
-					if "#endregion" in ln:
-						break
-					extracted.append(ln)
-			lines = extracted
-		elif line_spec:
-			included, excluded = set(), set()
-			for part in str(line_spec).split(","):
-				tok = part.strip()
-				if not tok:
-					continue
-				is_excl = tok.startswith("-")
-				if is_excl:
-					tok = tok[1:].strip()
+		browser_exe = _find_system_browser()
+		if not browser_exe:
+			print("Error: Could not find Edge, Chrome, or Chromium for editable PPTX export.")
+			return
 
-				if "-" in tok:
-					a_s, b_s = tok.split("-", 1)
-					rng = range(max(1, int(a_s)), int(b_s) + 1)
-				else:
-					n = int(tok)
-					rng = range(n, n + 1)
+		cache_dir = Path(tempfile.gettempdir()) / "html_slideshow_builder"
+		cache_dir.mkdir(parents=True, exist_ok=True)
+		bundle_path = cache_dir / "dom-to-pptx.bundle.js"
 
-				if is_excl:
-					excluded.update(rng)
-				else:
-					included.update(rng)
+		if not bundle_path.is_file() or bundle_path.stat().st_size == 0:
+			cdn_url = "https://cdn.jsdelivr.net/npm/dom-to-pptx@latest/dist/dom-to-pptx.bundle.js"
+			print("Downloading dom-to-pptx bundle (one-time cache)...")
+			urllib.request.urlretrieve(cdn_url, str(bundle_path))
 
-			if not included and excluded:
-				included = set(range(1, len(lines) + 1))
+		bundle_code = bundle_path.read_text(encoding="utf-8").replace("</script>", "<\\/script>")
+		runner_js = """
+		<script>
+		window.addEventListener("load", async function() {
+			await new Promise(r => setTimeout(r, 300));
+			const pages = Array.from(document.querySelectorAll(".pdf-page"));
+			if (window.domToPptx && pages.length) {
+				await window.domToPptx.exportToPptx(pages, { fileName: "deck_export.pptx" });
+			}
+		});
+		</script>
+		"""
 
-			lines = [
-				lines[i - 1]
-				for i in sorted(included - excluded)
-				if 1 <= i <= len(lines)
-			]
-
-		out_codes.append("\n".join(lines))
-
-	return out_codes, out_titles
+		html_str = deck_html.replace("</head>", f"<script>{bundle_code}</script>\n</head>", 1)
+		html_str = deck_html.replace("</head>", "<link href='https://cdn.jsdelivr.net/npm/dom-to-pptx@2.1.3/dist/animations.min.css' rel='stylesheet'></head>", 1)
+		html_str = html_str.replace("</body>", _SLIDES_PDF_PAGINATOR_JS + "\n" + runner_js + "\n</body>", 1)
 
 
-def build_presentation(img_dir: str, out_html: str = "presentation.html", enable_grid: bool = False, review: bool = False, template: str = ""):
+
+		received_bytes = []
+		done_event = threading.Event()
+
+		class _PptxReceiver(BaseHTTPRequestHandler):
+			def do_POST(self):
+				length = int(self.headers.get("Content-Length", 0))
+				received_bytes.append(self.rfile.read(length))
+				self.send_response(200)
+				self.send_header("Access-Control-Allow-Origin", "*")
+				self.end_headers()
+				done_event.set()
+
+			def log_message(self, *args):
+				pass  # silence HTTP log
+
+		server = HTTPServer(("127.0.0.1", 0), _PptxReceiver)
+		port = server.server_address[1]
+		threading.Thread(target=server.serve_forever, daemon=True).start()
+
+		runner_js = f"""
+		<script>
+		window.addEventListener("load", async function() {{
+			await new Promise(r => setTimeout(r, 300));
+			const pages = Array.from(document.querySelectorAll(".pdf-page"));
+			if (window.domToPptx && pages.length) {{
+				const blob = await window.domToPptx.exportToPptx(pages, {{ skipDownload: true }});
+				await fetch("http://127.0.0.1:{port}/save", {{ method: "POST", body: blob }});
+			}}
+		}});
+		</script>
+		"""
+
+		html_str = deck_html.replace("</head>", f"<script>{bundle_code}</script>\n</head>", 1)
+		html_str = html_str.replace("</body>", _SLIDES_PDF_PAGINATOR_JS + "\n" + runner_js + "\n</body>", 1)
+
+		with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as tmp:
+			tmp.write(html_str)
+			tmp_html_path = Path(tmp.name)
+
+		cmd = [
+			browser_exe,
+			"--headless=new",
+			"--disable-gpu",
+			"--no-first-run",
+			"--window-size=1280,720",
+			tmp_html_path.resolve().as_uri(),
+		]
+		creationflags = 0x08000000 if os.name == "nt" else 0
+		proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=creationflags)
+
+		try:
+			done_event.wait(timeout=25.0)
+		finally:
+			server.shutdown()
+			if os.name == "nt":
+				subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+			else:
+				proc.terminate()
+			try:
+				tmp_html_path.unlink()
+			except OSError:
+				pass
+
+		if received_bytes and received_bytes[0]:
+			pptx_path.write_bytes(received_bytes[0])
+			print(f"Built {pptx_path} (mode=editable) via dom-to-pptx.")
+		else:
+			print("Error: Editable PPTX export timed out waiting for browser response.")
+		return
+
+
+
+	# Default: 'snapshot' mode -> build temporary 1280x720 PDF, rasterize pages, insert into PPTX
+	try:
+		import pypdfium2 as pdfium
+	except ImportError:
+		print("Error: pypdfium2 is not installed. Run: pip install pypdfium2")
+		return
+
+	with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp_pdf:
+		tmp_pdf_path = Path(tmp_pdf.name)
+
+	try:
+		export_pdf_browser(compiled_slides, deck_title, tmp_pdf_path, pdf_mode="slides", deck_html=deck_html)
+		if not tmp_pdf_path.is_file() or tmp_pdf_path.stat().st_size == 0:
+			return
+
+		prs = Presentation()
+		prs.slide_width = Inches(13.333)   # 1280px at 96 DPI
+		prs.slide_height = Inches(7.5)     # 720px at 96 DPI
+		blank_layout = prs.slide_layouts[6]
+
+		pdf_doc = pdfium.PdfDocument(str(tmp_pdf_path))
+		for page_idx in range(len(pdf_doc)):
+			page = pdf_doc[page_idx]
+			# scale=2 renders crisp 2560x1440 Retina-grade slide images
+			bitmap = page.render(scale=2)
+			pil_img = bitmap.to_pil()
+			img_buf = BytesIO()
+			pil_img.save(img_buf, format="PNG")
+			img_buf.seek(0)
+
+			slide = prs.slides.add_slide(blank_layout)
+			slide.shapes.add_picture(img_buf, Inches(0), Inches(0), width=prs.slide_width, height=prs.slide_height)
+		pdf_doc.close()
+
+		prs.save(str(pptx_path))
+		print(f"Built {pptx_path} ({len(prs.slides)} slides, mode=snapshot).")
+	finally:
+		try:
+			tmp_pdf_path.unlink()
+		except OSError:
+			pass
+
+def build_presentation(
+	img_dir: str,
+	out_html: str = "presentation.html",
+	enable_grid: bool = False,
+	review: bool = False,
+	template: str = "",
+	out_article: str = "",
+	out_pdf: str = "",
+	pdf_mode: str = "article",
+	out_pptx: str = "",
+	pptx_mode: str = "snapshot"
+):
 
 	exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
 	folder = Path(img_dir).resolve()
@@ -310,11 +438,13 @@ def build_presentation(img_dir: str, out_html: str = "presentation.html", enable
 				process_and_encode(folder, s, crop_list[i] if i < len(crop_list) else "")
 				for i, s in enumerate(src_list)
 			]
+			variant_str = entry.get("variant", "code|img" if code_text else "img")
 			compiled_slides.append({
 				"type": "split",
 				"onRender": entry.get("onRender") or default_on_render,
 				"zoom": bool(entry.get("zoom", False)),
-				"variant": entry.get("variant", "code|img" if code_text else "img"),
+				"variant": variant_str,
+				"layout": parse_variant(variant_str),
 				"anim": entry.get("anim") or entry.get("animations") or default_anim,
 				"title": title_text,
 				"note": entry.get("note", ""),
@@ -373,3 +503,14 @@ def build_presentation(img_dir: str, out_html: str = "presentation.html", enable
 	out_path = folder / out_html
 	out_path.write_text(html_out, encoding="utf-8")
 	print(f"Built {out_path} ({len(compiled_slides)} slides). Edit {manifest_path.name} to customize notes/text slides.")
+	return out_path, compiled_slides, html_out
+	# if out_article:
+		# out_article = out_article if isinstance(out_article, str) else out_path.stem+"-article.html"
+		# export_article_html(compiled_slides, folder.name, folder / out_article)
+	# if out_pdf:
+		# out_pdf = out_pdf if isinstance(out_pdf, str) else out_path.stem+f"-{pdf_mode}.pdf"
+		# export_pdf_browser(compiled_slides, folder.name, folder / out_pdf, pdf_mode=pdf_mode, deck_html=html_out)
+	# if out_pptx:
+		# out_pptx = out_pptx if isinstance(out_pptx, str) else out_path.stem+f"-{pptx_mode}.pptx"
+		# export_pptx_browser(compiled_slides, folder.name, folder / out_pptx, pptx_mode=pptx_mode, deck_html=html_out)
+		

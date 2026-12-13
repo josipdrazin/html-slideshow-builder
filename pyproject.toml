@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "html-slideshow-builder"
-version = "0.2.0"
-description = "A lightweight, portable HTML slideshow builder with a symbolic 2D grid DSL and live code extraction."
+version = "0.3.0"
+description = "A lightweight, portable HTML slideshow builder with a symbolic 2D grid DSL, live code extraction, and multi-format exports."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -14,6 +14,12 @@ authors = [
 ]
 dependencies = [
     "Pillow>=10.0.0"
+]
+
+[project.optional-dependencies]
+export = [
+    "python-pptx>=0.6.23",
+    "pypdfium2>=4.0.0"
 ]
 
 [project.scripts]

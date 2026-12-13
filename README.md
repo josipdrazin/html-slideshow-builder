@@ -1,23 +1,24 @@
 # Portable HTML Slideshow Builder
 
-A lightweight, single-file presentation engine written in Python that compiles images, live source code, and notes from a simple `slides.json` manifest into a self-contained `presentation.html`.
+A lightweight, single-file presentation engine written in Python that compiles images, live source code, and notes from a simple `slides.json` manifest into a self-contained `presentation.html`—plus optional exports to **single-page HTML articles**, **vector PDFs**, and **PowerPoint (`.pptx`) decks**.
 
 Built for **schools, programming lessons, and offline technical walkthroughs**—zero web servers, zero Node.js toolchains, and a visual, language-independent symbolic syntax (`/ | : :: , - %`) that anyone can learn in minutes.
 
 ---
 
-[![Offline documentation viewer - Notepad++ plugin](https://img.youtube.com/vi/nJzp9j0UB64/maxresdefault.jpg)](https://youtu.be/nJzp9j0UB64)
+[![Offline documentation viewer - Notepad++ plugin](https://youtube.com)](https://youtu.be)
 
 ---
 
 ## Key Features
 
 * **100% Portable Single-File Output:** Crops, converts to WebP, and embeds images directly as Base64 data URIs (and SVGs as compact UTF-8 data URIs)—share `presentation.html` on a USB drive, school LMS, or offline PC with zero broken links.
+* **Multi-Format Exports (`--article`, `--pdf`, `--pptx`):** Compile the same `slides.json` into a printable single-page HTML article with a Table of Contents, a paginated vector PDF via Edge/Chrome, or a 16:9 PowerPoint deck (both native editable slides and retina snapshot slides).
 * **Symbolic 2D Grid DSL (`|` & `/`):** Arrange images, code blocks, and text into nested bento layouts without touching CSS.
 * **Live Code Extraction & Syntax Highlighting:** Pull specific line ranges or `#region` tags straight from real source files (`codeFile` + `codeLines`) with built-in zero-dependency syntax highlighting (comments, strings, keywords, numbers) and one-click **Copy** buttons.
 * **Build-Time Image Cropping:** Focus on specific UI menus or dialogs (`15% 0% 60% 25%`) while clicking any image opens the full uncropped view in a native `<dialog>` lightbox.
 * **Interactive Zoom & Pan:** Enable scroll-wheel zoom and drag-to-pan (`"zoom": true`) on diagrams and dense screenshots.
-* **Live Watch Mode (`--watch`):** Automatically rebuilds `presentation.html` whenever you save `slides.json`, source code files, or images.
+* **Live Watch Mode (`--watch`):** Automatically rebuilds `presentation.html` (and any enabled exports) whenever you save `slides.json`, source code files, or images.
 * **Custom Backgrounds & Ambient Overlays:** Set any CSS `"background"` and optionally enable built-in `"ambient"` particle overlays (`"snow"`, `"leaves"`, `"starfield"`, `"confetti"`, or your own `.html` snippet).
 * **Web Audio Visualizer (`🎵`):** Real-time frequency spectrum bars and bass-reactive slide bounce powered by the browser's Web Audio API—supports a built-in `"synth"` preset, multi-track inline JSON synthesis (`JsonSynth`), RTTTL ringtone strings, embedded audio files (`.mp3`, `.wav`, `.ogg`), or live microphone input.
 * **Library-Agnostic Plugin Hooks:** Drop in Mermaid, Chart.js, KaTeX, or custom stylesheets via `"scripts"` and `"onRender"` without modifying the compiler.
@@ -29,12 +30,15 @@ Built for **schools, programming lessons, and offline technical walkthroughs**�
 ```text
 html-slideshow-builder/
 ├── html_slideshow_builder/
-│   ├── __init__.py         # Package exports & version
+│   ├── __init__.py         # Package exports & version (0.3.0)
 │   ├── __main__.py         # CLI entry point & `--watch` loop (`python -m html_slideshow_builder`)
-│   ├── builder.py          # Asset pipeline, WebP encoding, code extraction, ambient presets
-│   └── template.html       # Self-contained HTML/CSS/JS player, syntax highlighter, Web Audio visualizer
+│   ├── dsl.py              # Symbolic 2D grid, line-range, crop parser & code extractor
+│   ├── presets.py          # Built-in ambient overlays (snow, leaves, starfield, confetti)
+│   ├── builder.py          # Core HTML slideshow compiler, WebP pipeline & syntax highlighter
+│   ├── exporter.py         # Article HTML, PDF (Edge/Chrome) & PowerPoint (editable/snapshot) exporters
+│   └── template.html       # Self-contained HTML/CSS/JS player & Web Audio visualizer
 ├── make_html_slideshow.py  # Convenience CLI wrapper
-├── pyproject.toml          # Package metadata & `html-slideshow` CLI entry point
+├── pyproject.toml          # Package metadata, optional export extras & `html-slideshow` CLI
 ├── examples/               # Ready-to-run starter deck
 ├── LICENSE                 # MIT License
 └── README.md
@@ -48,14 +52,17 @@ html-slideshow-builder/
 Requires **Python 3.10+**. Clone the repository and install it in editable mode (which installs **Pillow** automatically and registers the `html-slideshow` command):
 
 ```bash
-git clone https://github.com
+git clone https://github.com/josipdrazin/html-slideshow-builder.git
 cd html-slideshow-builder
 pip install -e .
+
+# Optional: include PowerPoint (.pptx) & snapshot PDF rasterization dependencies:
+pip install -e ".[export]"
 ```
 
 *(Alternatively, if you prefer running directly without installing the package, install Pillow via `pip install pillow` and run `python make_html_slideshow.py`.)*
 
-### 2. Generate & Watch Your Deck
+### 2. Generate, Watch & Export Your Deck
 Point the CLI at any folder containing images (`.png`, `.jpg`, `.webp`, `.svg`, `.gif`):
 
 ```bash
@@ -63,6 +70,11 @@ html-slideshow ./examples --grid
 
 # Auto-rebuild whenever slides.json, images, or code files change:
 html-slideshow ./examples --grid --watch
+
+# Export alongside presentation.html (Article HTML, Vector PDF, or PowerPoint):
+html-slideshow ./examples --grid --article
+html-slideshow ./examples --grid --pdf --pdf-mode slides
+html-slideshow ./examples --grid --pptx --pptx-mode editable
 
 # Or run via Python module / wrapper script:
 python -m html_slideshow_builder ./examples --grid
@@ -82,6 +94,11 @@ python make_html_slideshow.py ./examples --grid
 | `--review` | Prepends source filenames (`[Slide_01.png]`) to slide titles while sorting/organizing |
 | `-t`, `--template` | Custom HTML template filename or path |
 | `-w`, `--watch` | Watch target folder for file changes and rebuild automatically |
+| `--article [FILE]` | Also build a single-page article HTML (default: `<output>-article.html`) |
+| `--pdf [FILE]` | Also build a PDF via system Edge/Chrome (default: `<output>-<mode>.pdf`) |
+| `--pdf-mode` | PDF layout mode: `article` (A4 portrait with TOC, default) or `slides` (1280×720 paginated) |
+| `--pptx [FILE]` | Also build a 16:9 PowerPoint deck (default: `<output>-<mode>.pptx`) |
+| `--pptx-mode` | PPTX mode: `editable` (native shapes, syntax-highlighted code & nav buttons) or `snapshot` (high-DPI rasterized slides) |
 
 ---
 
