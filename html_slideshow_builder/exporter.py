@@ -151,52 +151,12 @@ window.addEventListener("load", function() {
 """
 
 
-PRINT_OVERRIDE_CSS = """
-@media print {
-	@page { size: 1920px 1080px; margin: 0; }
-	html, body {
-		margin: 0 !important;
-		padding: 0 !important;
-		overflow: visible !important;
-		height: auto !important;
-		-webkit-print-color-adjust: exact !important;
-		print-color-adjust: exact !important;
-	}
-	.controls, #controls, #toolbar, .toolbar, #footer, footer, nav, .nav-bar, .bottom-bar, .particles, .sq-back, .sq-front, dialog {
-		display: none !important;
-	}
-	.pdf-print-page {
-		width: 1920px !important;
-		height: 1080px !important;
-		overflow: hidden !important;
-		page-break-after: always !important;
-		break-after: page !important;
-		position: relative !important;
-	}
-	.pdf-print-page:last-child {
-		page-break-after: auto !important;
-		break-after: auto !important;
-	}
-	* {
-		animation: none !important;
-		transition: none !important;
-		opacity: 1 !important;
-	}
-}
-"""
-
-
-def inject_print_css(html_text: str) -> str:
-	"""Ensure @media print styles are present so Ctrl+P or headless Edge/Chrome prints clean 16:9 pages."""
-	if "@media print" in html_text:
-		return html_text
-	tag = f'<style id="injected-print-css">{PRINT_OVERRIDE_CSS}</style>'
-	if "</head>" in html_text:
-		return html_text.replace("</head>", f"{tag}\n</head>", 1)
-	return tag + html_text
-
-
-def _find_system_browser() -> str | None:
+def _find_system_browser(preferred: str = "") -> str | None:
+	if preferred:
+		resolved = shutil.which(preferred) or (preferred if os.path.isfile(preferred) else None)
+		if resolved:
+			return resolved
+		raise FileNotFoundError(f"Specified browser not found: {preferred}")
 	"""Locate Microsoft Edge, Google Chrome, or Chromium on Windows/macOS/Linux."""
 	candidates = [
 		shutil.which("msedge"),
@@ -241,7 +201,7 @@ def _rasterize_svg_text_via_browser(svg_text: str) -> BytesIO | None:
 		const svgSource = document.getElementById("svg-src").textContent.trim();
 		const doc = new DOMParser().parseFromString(svgSource, "image/svg+xml");
 		const root = doc.documentElement;
-		const vb = (root.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+		const vb = (root.getAttribute("viewBox") || "").trim().split(/[\\s,]+/).map(Number);
 		const origW = parseFloat(root.getAttribute("width")) || (vb.length === 4 ? vb[2] : 800);
 		const origH = parseFloat(root.getAttribute("height")) || (vb.length === 4 ? vb[3] : 450);
 
@@ -278,10 +238,9 @@ def _rasterize_svg_text_via_browser(svg_text: str) -> BytesIO | None:
 }})();
 </script>
 </body></html>""",
-			encoding="utf-8",
+		encoding="utf-8",
 		)
-
-		creationflags = 0x08000000 if os.name == "nt" else 0
+		creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 		cmd = [
 			browser_exe,
 			"--headless=new",
@@ -300,42 +259,6 @@ def _rasterize_svg_text_via_browser(svg_text: str) -> BytesIO | None:
 			return out
 	return None
 
-
-# def _apply_crop_and_resize(im: Image.Image, crop_spec: str = "") -> BytesIO:
-	# if crop_spec:
-		# spec = crop_spec.strip().lower()
-		# W, H = im.size
-		# box = None
-		# edge_m = re.match(r"^(top|bottom|left|right)\s*:\s*(\d+(?:\.\d+)?)%?$", spec)
-		# if edge_m:
-			# edge = edge_m.group(1)
-			# pct = min(100.0, max(1.0, float(edge_m.group(2)))) / 100.0
-			# if edge == "top":
-				# box = (0, 0, W, int(H * pct))
-			# elif edge == "bottom":
-				# box = (0, int(H * (1.0 - pct)), W, H)
-			# elif edge == "left":
-				# box = (0, 0, int(W * pct), H)
-			# elif edge == "right":
-				# box = (int(W * (1.0 - pct)), 0, W, H)
-		# else:
-			# nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", spec)]
-			# if len(nums) >= 4:
-				# x_pct, y_pct, w_pct, h_pct = nums[:4]
-				# left = int(W * max(0.0, x_pct) / 100.0)
-				# top = int(H * max(0.0, y_pct) / 100.0)
-				# right = int(W * min(100.0, x_pct + w_pct) / 100.0)
-				# bottom = int(H * min(100.0, y_pct + h_pct) / 100.0)
-				# if right > left and bottom > top:
-					# box = (left, top, right, bottom)
-		# if box:
-			# im = im.crop(box)
-
-	# im.thumbnail((1920, 1080), Image.Resampling.LANCZOS)
-	# out = BytesIO()
-	# im.convert("RGBA").save(out, format="PNG")
-	# out.seek(0)
-	# return out
 def _apply_crop_and_resize(im: Image.Image, crop_spec: str = "") -> BytesIO:
 	box = parse_crop_spec(crop_spec, *im.size)
 	if box:
@@ -789,92 +712,6 @@ def _paginate_slides(folder: Path, raw_slides: list[dict]) -> list[dict]:
 
 	return paginated
 
-
-
-def _make_nav_button(slide, left_in, top_in, width_in, height_in, label, target_slide, active=False):
-	"""Create an AutoShape button with a native slide-jump click action for LibreOffice Impress / PowerPoint."""
-	from pptx.util import Inches, Pt
-	from pptx.dml.color import RGBColor
-	from pptx.enum.shapes import MSO_SHAPE
-	from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-
-	btn = slide.shapes.add_shape(
-		MSO_SHAPE.ROUNDED_RECTANGLE,
-		Inches(left_in),
-		Inches(top_in),
-		Inches(width_in),
-		Inches(height_in),
-	)
-	btn.adjustments[0] = 0.2
-	btn.fill.solid()
-	btn.fill.fore_color.rgb = RGBColor(2, 132, 199) if active else RGBColor(39, 39, 42)
-	btn.line.color.rgb = RGBColor(56, 189, 248) if active else RGBColor(63, 63, 70)
-	btn.line.width = Pt(1)
-
-	# Native OOXML slide jump (works in LibreOffice Impress F5 Slide Show mode)
-	if target_slide is not None:
-		btn.click_action.target_slide = target_slide
-
-	# Center text and prevent wrapping inside narrow buttons
-	tf = btn.text_frame
-	tf.word_wrap = False
-	tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-	tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-
-	p = tf.paragraphs[0]
-	p.alignment = PP_ALIGN.CENTER
-	p.text = label
-	p.font.size = Pt(10)
-	p.font.bold = active
-	p.font.color.rgb = RGBColor(255, 255, 255) if active else RGBColor(228, 228, 231)
-	return btn
-
-
-def add_navigation_bar(slide, slide_idx, content_slides, grid_slide, notes_slide=None, title_txt=""):
-	"""Attach the bottom navigation bar to a slide."""
-	from pptx.util import Inches, Pt
-	from pptx.dml.color import RGBColor
-	from pptx.enum.shapes import MSO_SHAPE
-	from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-
-	total = len(content_slides)
-	bar_h = 0.48
-	bar_y = 7.5 - bar_h
-
-	# Dark footer bar background
-	bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(bar_y), Inches(13.333), Inches(bar_h))
-	bar.fill.solid()
-	bar.fill.fore_color.rgb = RGBColor(24, 24, 27)
-	bar.line.color.rgb = RGBColor(39, 39, 42)
-
-	# Buttons: (label, target_slide, width_in, is_active)
-	buttons = [
-		("◀ Prev", content_slides[max(0, slide_idx - 1)], 0.85, False),
-		("Next ▶", content_slides[min(total - 1, slide_idx + 1)], 0.85, False),
-		("Notes (N)", notes_slide, 1.02, notes_slide is not None),
-		("Grid (G)", grid_slide, 0.92, False),
-	]
-
-	cur_x = 0.22
-	btn_h = 0.32
-	btn_y = bar_y + (bar_h - btn_h) / 2
-
-	for label, target, w, is_active in buttons:
-		_make_nav_button(slide, cur_x, btn_y, w, btn_h, label, target, active=is_active)
-		cur_x += w + 0.10
-
-	# Right-aligned counter ("1 / 3")
-	cnt = slide.shapes.add_textbox(Inches(12.25), Inches(btn_y), Inches(0.85), Inches(btn_h))
-	ctf = cnt.text_frame
-	ctf.word_wrap = False
-	ctf.vertical_anchor = MSO_ANCHOR.MIDDLE
-	cp = ctf.paragraphs[0]
-	cp.alignment = PP_ALIGN.RIGHT
-	cp.text = f"{slide_idx + 1} / {total}"
-	cp.font.size = Pt(10.5)
-	cp.font.color.rgb = RGBColor(161, 161, 170)
-
-
 def _add_template_controls(
 	slide,
 	slide_idx: int,
@@ -1024,7 +861,7 @@ def _build_article_markup(compiled_slides: list[dict], deck_title: str) -> str:
 	@page {{ size: A4 portrait; margin: 18mm; }}
 	html {{ scroll-behavior: smooth; }}
 	body {{
-		font-family: "Segoe UI", Helvetica, Arial, sans-serif;
+		font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 		line-height: 1.6;
 		color: #1e293b;
 		background: #f8fafc;
@@ -1085,7 +922,7 @@ def _build_article_markup(compiled_slides: list[dict], deck_title: str) -> str:
 	.code-hdr {{
 		background: #1e293b;
 		color: #94a3b8;
-		font-family: Consolas, Courier, monospace;
+		font-family: ui-monospace, "Cascadia Code", Consolas, "SF Mono", Menlo, Monaco, "Liberation Mono", monospace;
 		font-size: 12px;
 		padding: 5px 12px;
 		border-radius: 6px 6px 0 0;
@@ -1097,7 +934,7 @@ def _build_article_markup(compiled_slides: list[dict], deck_title: str) -> str:
 		padding: 12px 14px;
 		border-radius: 6px;
 		overflow-x: auto;
-		font-family: Consolas, Courier, monospace;
+		font-family: ui-monospace, "Cascadia Code", Consolas, "SF Mono", Menlo, Monaco, "Liberation Mono", monospace;
 		font-size: 13px;
 		line-height: 1.45;
 	}}
@@ -1150,10 +987,15 @@ def export_pdf_browser(
 	deck_title: str,
 	pdf_path: Path,
 	pdf_mode: str = "article",
-	deck_html: str = ""
+	deck_html: str = "",
+	browser: str =""
 ):
 	"""Render either 'article' or paginated 1280x720 'slides' to vector PDF via system Edge/Chrome."""
-	browser_exe = _find_system_browser()
+	browser_exe = (
+		(shutil.which(browser) or browser)
+		if isinstance(browser, str) and browser.strip()
+		else _find_system_browser()
+	)
 	if not browser_exe:
 		print("Error: Could not find Edge, Chrome, or Chromium on PATH or standard install folders.")
 		return
@@ -1186,7 +1028,14 @@ def export_pdf_browser(
 		except OSError:
 			pass
 
-def export_pptx(target_dir, out_pptx="presentation.pptx", pptx_mode="editable", compiled_slides=None, deck_html=""):
+def export_pptx(
+	target_dir,
+	out_pptx="presentation.pptx",
+	pptx_mode="editable",
+	compiled_slides=None,
+	deck_html="",
+	browser=""
+	):
 	"""Export slides.json into a styled 16:9 PowerPoint deck with Prev/Next/Notes/Grid controls."""
 	try:
 		from pptx import Presentation
@@ -1496,7 +1345,7 @@ def export_pptx(target_dir, out_pptx="presentation.pptx", pptx_mode="editable", 
 		print(f"Exported {out_path} ({len(content_slides)} content slides + 1 grid slide).")
 		return out_path
 
-	# Default: 'snapshot' mode -> build temporary 1280x720 PDF, rasterize pages, insert into PPTX
+	# 'snapshot' mode -> build temporary 1280x720 PDF, rasterize pages, insert into PPTX
 	try:
 		import pypdfium2 as pdfium
 	except ImportError:
@@ -1507,7 +1356,7 @@ def export_pptx(target_dir, out_pptx="presentation.pptx", pptx_mode="editable", 
 		tmp_pdf_path = Path(tmp_pdf.name)
 
 	try:
-		export_pdf_browser(compiled_slides, deck_title, tmp_pdf_path, pdf_mode="slides", deck_html=deck_html)
+		export_pdf_browser(compiled_slides, deck_title, tmp_pdf_path, pdf_mode="slides", deck_html=deck_html, browser=browser)
 		if not tmp_pdf_path.is_file() or tmp_pdf_path.stat().st_size == 0:
 			return
 
@@ -1537,5 +1386,3 @@ def export_pptx(target_dir, out_pptx="presentation.pptx", pptx_mode="editable", 
 			tmp_pdf_path.unlink()
 		except OSError:
 			pass
-			
-			
