@@ -214,6 +214,28 @@ Any `.js` or `.css` file listed in `"scripts"` is bundled automatically, and `"o
 }
 ```
 
+#### 5. This also works
+```
+{
+      "type": "split",
+      "variant": "(text:75 | text | text | img)::20 / (text | text | text)::80 / (text | text | text | text)::10",
+      "title": "2. Symbolic 2D Layout DSL",
+      "note": "<p style=\"white-space: pre-wrap; text-wrap: wrap; overflow-wrap: break-word; word-break: break-word; overflow: hidden;\">Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>",
+      "src": ["white-background-image.png"],
+      "body": [
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
+		"<div style='width:100px;height;100%;background-color:blue;'>div</div>"
+      ]
+    }
+```
 ---
 
 ## Animations (`"anim"`)
