@@ -122,198 +122,9 @@ def _ordered_slide_blocks(slide: dict) -> list[tuple[str, str, str]]:
 
 	return blocks
 
-def _find_system_browser() -> str | None:
-	
-	"""Locate Microsoft Edge, Google Chrome, or Chromium on Windows/macOS/Linux."""
-	candidates = [
-		shutil.which("msedge"),
-		shutil.which("chrome"),
-		shutil.which("google-chrome"),
-		shutil.which("chromium"),
-		shutil.which("chromium-browser"),
-		r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-		r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-		r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-		r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-		os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
-		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-	]
-	for path in candidates:
-		if path and Path(path).is_file():
-			return str(path)
-	return None
-
-def export_pptx_browser(
-	compiled_slides: list[dict],
-	deck_title: str,
-	pptx_path: Path,
-	pptx_mode: str = "snapshot",
-	deck_html: str = ""
-):
-	"""Export 1280x720 paginated slides to PPTX in 'snapshot' (default) or 'editable' (dom-to-pptx) mode."""
-	try:
-		from pptx import Presentation
-		from pptx.util import Inches
-	except ImportError:
-		print("Error: python-pptx is not installed. Run: pip install python-pptx")
-		return
-
-	if pptx_mode == "editable":
-		import urllib.request
-		from http.server import BaseHTTPRequestHandler, HTTPServer
-		import threading
-
-		browser_exe = _find_system_browser()
-		if not browser_exe:
-			print("Error: Could not find Edge, Chrome, or Chromium for editable PPTX export.")
-			return
-
-		cache_dir = Path(tempfile.gettempdir()) / "html_slideshow_builder"
-		cache_dir.mkdir(parents=True, exist_ok=True)
-		bundle_path = cache_dir / "dom-to-pptx.bundle.js"
-
-		if not bundle_path.is_file() or bundle_path.stat().st_size == 0:
-			cdn_url = "https://cdn.jsdelivr.net/npm/dom-to-pptx@latest/dist/dom-to-pptx.bundle.js"
-			print("Downloading dom-to-pptx bundle (one-time cache)...")
-			urllib.request.urlretrieve(cdn_url, str(bundle_path))
-
-		bundle_code = bundle_path.read_text(encoding="utf-8").replace("</script>", "<\\/script>")
-		runner_js = """
-		<script>
-		window.addEventListener("load", async function() {
-			await new Promise(r => setTimeout(r, 300));
-			const pages = Array.from(document.querySelectorAll(".pdf-page"));
-			if (window.domToPptx && pages.length) {
-				await window.domToPptx.exportToPptx(pages, { fileName: "deck_export.pptx" });
-			}
-		});
-		</script>
-		"""
-
-		html_str = deck_html.replace("</head>", f"<script>{bundle_code}</script>\n</head>", 1)
-		html_str = deck_html.replace("</head>", "<link href='https://cdn.jsdelivr.net/npm/dom-to-pptx@2.1.3/dist/animations.min.css' rel='stylesheet'></head>", 1)
-		html_str = html_str.replace("</body>", _SLIDES_PDF_PAGINATOR_JS + "\n" + runner_js + "\n</body>", 1)
-
-
-
-		received_bytes = []
-		done_event = threading.Event()
-
-		class _PptxReceiver(BaseHTTPRequestHandler):
-			def do_POST(self):
-				length = int(self.headers.get("Content-Length", 0))
-				received_bytes.append(self.rfile.read(length))
-				self.send_response(200)
-				self.send_header("Access-Control-Allow-Origin", "*")
-				self.end_headers()
-				done_event.set()
-
-			def log_message(self, *args):
-				pass  # silence HTTP log
-
-		server = HTTPServer(("127.0.0.1", 0), _PptxReceiver)
-		port = server.server_address[1]
-		threading.Thread(target=server.serve_forever, daemon=True).start()
-
-		runner_js = f"""
-		<script>
-		window.addEventListener("load", async function() {{
-			await new Promise(r => setTimeout(r, 300));
-			const pages = Array.from(document.querySelectorAll(".pdf-page"));
-			if (window.domToPptx && pages.length) {{
-				const blob = await window.domToPptx.exportToPptx(pages, {{ skipDownload: true }});
-				await fetch("http://127.0.0.1:{port}/save", {{ method: "POST", body: blob }});
-			}}
-		}});
-		</script>
-		"""
-
-		html_str = deck_html.replace("</head>", f"<script>{bundle_code}</script>\n</head>", 1)
-		html_str = html_str.replace("</body>", _SLIDES_PDF_PAGINATOR_JS + "\n" + runner_js + "\n</body>", 1)
-
-		with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as tmp:
-			tmp.write(html_str)
-			tmp_html_path = Path(tmp.name)
-
-		cmd = [
-			browser_exe,
-			"--headless=new",
-			"--disable-gpu",
-			"--no-first-run",
-			"--window-size=1280,720",
-			tmp_html_path.resolve().as_uri(),
-		]
-		creationflags = 0x08000000 if os.name == "nt" else 0
-		proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=creationflags)
-
-		try:
-			done_event.wait(timeout=25.0)
-		finally:
-			server.shutdown()
-			if os.name == "nt":
-				subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-			else:
-				proc.terminate()
-			try:
-				tmp_html_path.unlink()
-			except OSError:
-				pass
-
-		if received_bytes and received_bytes[0]:
-			pptx_path.write_bytes(received_bytes[0])
-			print(f"Built {pptx_path} (mode=editable) via dom-to-pptx.")
-		else:
-			print("Error: Editable PPTX export timed out waiting for browser response.")
-		return
-
-
-
-	# Default: 'snapshot' mode -> build temporary 1280x720 PDF, rasterize pages, insert into PPTX
-	try:
-		import pypdfium2 as pdfium
-	except ImportError:
-		print("Error: pypdfium2 is not installed. Run: pip install pypdfium2")
-		return
-
-	with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp_pdf:
-		tmp_pdf_path = Path(tmp_pdf.name)
-
-	try:
-		export_pdf_browser(compiled_slides, deck_title, tmp_pdf_path, pdf_mode="slides", deck_html=deck_html)
-		if not tmp_pdf_path.is_file() or tmp_pdf_path.stat().st_size == 0:
-			return
-
-		prs = Presentation()
-		prs.slide_width = Inches(13.333)   # 1280px at 96 DPI
-		prs.slide_height = Inches(7.5)     # 720px at 96 DPI
-		blank_layout = prs.slide_layouts[6]
-
-		pdf_doc = pdfium.PdfDocument(str(tmp_pdf_path))
-		for page_idx in range(len(pdf_doc)):
-			page = pdf_doc[page_idx]
-			# scale=2 renders crisp 2560x1440 Retina-grade slide images
-			bitmap = page.render(scale=2)
-			pil_img = bitmap.to_pil()
-			img_buf = BytesIO()
-			pil_img.save(img_buf, format="PNG")
-			img_buf.seek(0)
-
-			slide = prs.slides.add_slide(blank_layout)
-			slide.shapes.add_picture(img_buf, Inches(0), Inches(0), width=prs.slide_width, height=prs.slide_height)
-		pdf_doc.close()
-
-		prs.save(str(pptx_path))
-		print(f"Built {pptx_path} ({len(prs.slides)} slides, mode=snapshot).")
-	finally:
-		try:
-			tmp_pdf_path.unlink()
-		except OSError:
-			pass
-
 def build_presentation(
-	img_dir: str,
-	out_html: str = "presentation.html",
+	target_dir: str,
+	out_html: str = "",
 	enable_grid: bool = False,
 	review: bool = False,
 	template: str = "",
@@ -325,7 +136,7 @@ def build_presentation(
 ):
 
 	exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
-	folder = Path(img_dir).resolve()
+	folder = Path(target_dir).resolve()
 	manifest_path = folder / "slides.json"
 
 	if not manifest_path.exists():
@@ -500,7 +311,11 @@ def build_presentation(
 	)
 
 
-	out_path = folder / out_html
+	out_path = Path(out_html).resolve() if out_html else (folder / "presentation.html").resolve()
+	if not out_path.parent.is_dir():
+		raise FileNotFoundError(
+			f'Output directory "{out_path.parent}" does not exist. Create it first or pass an existing directory.'
+		)
 	out_path.write_text(html_out, encoding="utf-8")
 	print(f"Built {out_path} ({len(compiled_slides)} slides). Edit {manifest_path.name} to customize notes/text slides.")
 	return out_path, compiled_slides, html_out
