@@ -20,6 +20,7 @@
     {
       "type": "split",
       "variant": "text | text",
+      "anim": "slide-up:stagger",
       "title": "2. Symbolic 2D Layout DSL",
       "note": "Press Space or Right Arrow to advance slides, or G to open the grid overview.",
       "body": [

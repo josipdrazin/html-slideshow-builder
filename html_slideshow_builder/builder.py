@@ -281,6 +281,20 @@ def build_presentation(
 				"codeTitle": code_title,
 				"code": code_text
 			})
+		elif slide_type == "gallery":
+			encoded_srcs = [
+				process_and_encode(folder, s, crop_list[i] if i < len(crop_list) else "")
+				for i, s in enumerate(src_list)
+			]
+			compiled_slides.append({
+				"type": "gallery",
+				"onRender": entry.get("onRender") or default_on_render,
+				"zoom": bool(entry.get("zoom", False)),
+				"anim": entry.get("anim") or entry.get("animations") or default_anim,
+				"title": title_text,
+				"note": entry.get("note", ""),
+				"src": encoded_srcs,
+			})
 		else:
 			crop_spec = crop_list[0] if crop_list else ""
 			compiled_slides.append({
@@ -303,7 +317,7 @@ def build_presentation(
 			cand = Path(__file__).with_name(tpl_choice)
 		template_path = cand
 	else:
-		template_path = Path(__file__).with_name("template.html")
+		template_path = Path(__file__).with_name("template2.html")
 	html_out = template_path.read_text(encoding="utf-8")
 	html_out = (
 		html_out

@@ -8,13 +8,14 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-	background: #111; color: #eee; font-family: 'Segoe UI', Tahoma, sans-serif;
+	background: #111; color: #eee; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 	height: 100vh; display: flex; flex-direction: column; overflow: hidden;
 }
 
 #stage {
 	flex: 1; display: flex; align-items: center; justify-content: center;
 	padding: 20px; position: relative; overflow: hidden;
+	touch-action: pan-y;
 }
 
 
@@ -153,7 +154,7 @@ body {
 
 .split-code-pre {
 	flex: 1; margin: 0; padding: 14px; overflow: auto;
-	font-family: Consolas, 'Courier New', monospace;
+	font-family: ui-monospace, "Cascadia Code", Consolas, "SF Mono", Menlo, Monaco, "Liberation Mono", monospace;
 	font-size: 14px; line-height: 1.5; tab-size: 4;
 	color: #e6edf3; white-space: pre; user-select: text; cursor: text;
 }
@@ -310,7 +311,7 @@ __EXTRA_HEAD__
 
 <body>
 	<div id="stage">
-		<img id="slide-img" alt="Slide">
+		<img id="slide-img" alt="Slide" />
 		<div id="text-slide">
 			<h1 id="text-slide-title"></h1>
 			<div id="text-slide-viewport" title="Scroll wheel to zoom, drag to pan, double-click or press 0 to reset">
@@ -328,7 +329,7 @@ __EXTRA_HEAD__
 		</div>
 	</div>
 
-	<dialog id="img-lightbox" onclick="this.close()"><img id="img-lightbox-target" alt="Zoomed"></dialog>
+	<dialog id="img-lightbox" onclick="this.close()"><img id="img-lightbox-target" alt="Zoomed" /></dialog>
 
 	<div id="grid-overlay"></div>
 	<div id="bar">
@@ -781,25 +782,42 @@ __EXTRA_HEAD__
 
 	(function makeDraggable(el) {
 		let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
-		el.addEventListener("mousedown", e => {
+
+		function beginDrag(clientX, clientY) {
 			dragging = true;
 			const rect = el.getBoundingClientRect();
 			el.style.right = "auto";
 			el.style.bottom = "auto";
 			el.style.left = rect.left + "px";
 			el.style.top = rect.top + "px";
-			startX = e.clientX;
-			startY = e.clientY;
+			startX = clientX;
+			startY = clientY;
 			origLeft = rect.left;
 			origTop = rect.top;
-		});
-		window.addEventListener("mousemove", e => {
+		}
+
+		function moveDrag(clientX, clientY) {
 			if (!dragging) return;
-			el.style.left = (origLeft + (e.clientX - startX)) + "px";
-			el.style.top = (origTop + (e.clientY - startY)) + "px";
-		});
+			el.style.left = (origLeft + (clientX - startX)) + "px";
+			el.style.top = (origTop + (clientY - startY)) + "px";
+		}
+
+		el.addEventListener("mousedown", e => beginDrag(e.clientX, e.clientY));
+		window.addEventListener("mousemove", e => moveDrag(e.clientX, e.clientY));
 		window.addEventListener("mouseup", () => { dragging = false; });
+
+		el.addEventListener("touchstart", e => {
+			if (e.touches.length !== 1) return;
+			beginDrag(e.touches[0].clientX, e.touches[0].clientY);
+		}, { passive: true });
+		window.addEventListener("touchmove", e => {
+			if (!dragging || e.touches.length !== 1) return;
+			e.preventDefault();
+			moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+		}, { passive: false });
+		window.addEventListener("touchend", () => { dragging = false; });
 	})(floatNoteEl);
+
 
 	document.addEventListener("keydown", e => {
 		if (e.key === "Escape") {
@@ -820,6 +838,42 @@ __EXTRA_HEAD__
 		else if (e.key.toLowerCase() === "f") toggleFull();
 		else if (e.key.toLowerCase() === "g" && enableGrid) toggleGrid();
 	});
+	
+		/* Touch Swipe Navigation (Mobile / Tablet) */
+	(function enableTouchSwipe(stageEl) {
+		let startX = 0, startY = 0, tracking = false;
+
+		stageEl.addEventListener("touchstart", e => {
+			if (e.touches.length !== 1) { tracking = false; return; }
+			if (lightboxEl.open || (typeof gridOpen !== "undefined" && gridOpen) || zoomEnabled) {
+				tracking = false;
+				return;
+			}
+			// Ignore touches starting on zoomed split panes, floating note, or scrollable code/text boxes
+			if (e.target.closest("#float-note, pre, code, .split-pane-zoomable")) {
+				tracking = false;
+				return;
+			}
+			startX = e.touches[0].clientX;
+			startY = e.touches[0].clientY;
+			tracking = true;
+		}, { passive: true });
+
+		stageEl.addEventListener("touchend", e => {
+			if (!tracking || e.changedTouches.length !== 1) return;
+			tracking = false;
+			const dx = e.changedTouches[0].clientX - startX;
+			const dy = e.changedTouches[0].clientY - startY;
+
+			// Trigger only on deliberate horizontal swipe (> 50px and clearly horizontal)
+			if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+				if (dx < 0) next();
+				else prev();
+			}
+		}, { passive: true });
+	})(document.getElementById("stage"));
+
+
 
 	render();
 	// SECTION: AUDIO BEGIN
@@ -1017,39 +1071,39 @@ __EXTRA_HEAD__
 	}
 	
 	function playRTTTL(rtttl, ctx, dest, loop = true) {
-	const [name, header, body] = rtttl.split(':');
-	const cfg = Object.fromEntries(header.split(',').map(p => p.trim().split('=')));
-	const defDur = +cfg.d || 4, defOct = +cfg.o || 6, bpm = +cfg.b || 63;
-	const notes = { c:0, 'c#':1, d:2, 'd#':3, e:4, f:5, 'f#':6, g:7, 'g#':8, a:9, 'a#':10, b:11 };
-	let active = true, timer = null, oscs = new Set();
+		const [name, header, body] = rtttl.split(':');
+		const cfg = Object.fromEntries(header.split(',').map(p => p.trim().split('=')));
+		const defDur = +cfg.d || 4, defOct = +cfg.o || 6, bpm = +cfg.b || 63;
+		const notes = { c:0, 'c#':1, d:2, 'd#':3, e:4, f:5, 'f#':6, g:7, 'g#':8, a:9, 'a#':10, b:11 };
+		let active = true, timer = null, oscs = new Set();
 
-	const run = () => {
-		if (!active) return;
-		let t = ctx.currentTime + 0.05;
-		for (const tok of body.split(',')) {
-			const m = tok.trim().match(/^(\d+)?([a-hp]#?)(\.?)+(\d+)?$/i);
-			if (!m) continue;
-			const dur = (240 / bpm) / (+m[1] || defDur) * (tok.includes('.') ? 1.5 : 1);
-			const pitch = m[2].toLowerCase();
-			if (pitch !== 'p') {
-				const oct = (+m[4] || defOct) - 1;
-				const hz = 440 * Math.pow(2, ((oct * 12 + notes[pitch]) - 69) / 12);
-				const osc = ctx.createOscillator(), g = ctx.createGain();
-				osc.type = 'triangle';
-				osc.frequency.setValueAtTime(hz, t);
-				g.gain.setValueAtTime(0.25, t);
-				g.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.92);
-				osc.connect(g); g.connect(dest);
-				osc.start(t); osc.stop(t + dur);
-				oscs.add(osc); osc.onended = () => oscs.delete(osc);
+		const run = () => {
+			if (!active) return;
+			let t = ctx.currentTime + 0.05;
+			for (const tok of body.split(',')) {
+				const m = tok.trim().match(/^(\d+)?([a-hp]#?)(\.?)+(\d+)?$/i);
+				if (!m) continue;
+				const dur = (240 / bpm) / (+m[1] || defDur) * (tok.includes('.') ? 1.5 : 1);
+				const pitch = m[2].toLowerCase();
+				if (pitch !== 'p') {
+					const oct = (+m[4] || defOct) - 1;
+					const hz = 440 * Math.pow(2, ((oct * 12 + notes[pitch]) - 69) / 12);
+					const osc = ctx.createOscillator(), g = ctx.createGain();
+					osc.type = 'triangle';
+					osc.frequency.setValueAtTime(hz, t);
+					g.gain.setValueAtTime(0.25, t);
+					g.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.92);
+					osc.connect(g); g.connect(dest);
+					osc.start(t); osc.stop(t + dur);
+					oscs.add(osc); osc.onended = () => oscs.delete(osc);
+				}
+				t += dur;
 			}
-			t += dur;
-		}
-		if (loop) timer = setTimeout(run, Math.max(10, (t - ctx.currentTime - 0.1) * 1000));
-	};
-	run();
-	return { stop: () => { active = false; clearTimeout(timer); oscs.forEach(o => { try { o.stop(); } catch {} }); } };
-}
+			if (loop) timer = setTimeout(run, Math.max(10, (t - ctx.currentTime - 0.1) * 1000));
+		};
+		run();
+		return { stop: () => { active = false; clearTimeout(timer); oscs.forEach(o => { try { o.stop(); } catch {} }); } };
+	}
 
 	let jsonSynth = null; // Declare right alongside audioCtx, audioEl, synthTimer
 
