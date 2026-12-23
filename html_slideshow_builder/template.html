@@ -213,6 +213,8 @@ button {
 button:hover { background: #0078d7; border-color: #0078d7; }
 button.active { background: #0078d7; border-color: #1c97ea; }
 
+/* SECTION: GRID BEGIN */
+
 #grid-overlay {
 	position: fixed; inset: 0 0 42px 0; background: rgba(15, 15, 18, 0.96);
 	padding: 24px; overflow-y: auto; z-index: 50; display: none;
@@ -239,8 +241,8 @@ button.active { background: #0078d7; border-color: #1c97ea; }
 	font-size: 12px; font-weight: bold; color: #eee;
 	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-
-/* BEGIN ANIMS */
+/* SECTION: GRID END */
+/* SECTION: ANIMS BEGIN */
 
 @keyframes animFade {
 	from { opacity: 0; }
@@ -267,13 +269,30 @@ button.active { background: #0078d7; border-color: #1c97ea; }
 .anim-slide-up { animation: animSlideUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .anim-slide-left { animation: animSlideLeft 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .anim-zoom-in { animation: animZoomIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes animCardPop {
+	0% { opacity: 0; transform: translateY(18px) scale(0.94); }
+	100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.anim-cardpop { animation: animCardPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+li.li-card-pop {
+	list-style: none;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.11);
+	border-radius: 6px;
+	padding: 8px 14px;
+	margin-bottom: 10px;
+}
+@media print {
+	* { animation: none !important; transition: none !important; }
+	.pane-step-hidden { opacity: 1 !important; pointer-events: auto !important; }
+}
 
 .pane-step-hidden {
 	opacity: 0 !important;
 	pointer-events: none;
 }
 
-/* END ANIMS */
+/* SECTION: ANIMS END */
 
 .split-pane {
 	position: relative;
@@ -304,6 +323,108 @@ body {
 	transition: background 0.4s ease;
 }
 
+/* SECTION: GALLERY BEGIN */
+/* Gallery Filmstrip + Hero Preview Slide */
+#gallery-slide {
+	width: 94vw; height: calc(100vh - 76px);
+	background: #1c1c1e; border: 1px solid #333;
+	border-left: 5px solid #0078d7; border-radius: 6px; padding: 18px 22px;
+	box-shadow: 0 12px 40px rgba(0,0,0,0.6); display: none;
+	flex-direction: column; overflow: hidden;
+}
+
+#gallery-slide h1 { font-size: 24px; margin-bottom: 10px; color: #fff; flex-shrink: 0; }
+
+.gal-thumb-strip {
+	display: flex; flex-direction: row; gap: 8px;
+	overflow-x: auto; overflow-y: hidden;
+	padding: 6px 4px 10px 4px; flex-shrink: 0;
+	border-bottom: 1px solid #333; margin-bottom: 12px;
+}
+
+.gal-thumb-item {
+	position: relative; flex: 0 0 110px; height: 64px;
+	background: #141416; border: 2px solid #333; border-radius: 5px;
+	overflow: hidden; cursor: pointer; opacity: 0.72;
+	transition: border-color 0.15s, opacity 0.15s, transform 0.15s;
+}
+
+.gal-thumb-item:hover { opacity: 1; border-color: #4fc3f7; }
+.gal-thumb-item.active { opacity: 1; border-color: #0078d7; transform: translateY(-2px); }
+
+.gal-thumb-item img {
+	width: 100%; height: 100%; object-fit: cover; display: block;
+}
+
+.gal-thumb-num {
+	position: absolute; bottom: 2px; right: 4px;
+	background: rgba(0,0,0,0.75); color: #eee;
+	font-size: 10px; padding: 1px 4px; border-radius: 3px;
+}
+
+.gal-hero-stage {
+	flex: 1; min-height: 0; display: flex;
+	align-items: center; justify-content: center;
+	background: #141416; border: 1px solid #3a3a3e;
+	border-radius: 6px; padding: 12px; position: relative;
+}
+
+.gal-hero-stage img {
+	max-width: 100%; max-height: 100%; object-fit: contain;
+	border-radius: 4px; box-shadow: 0 6px 26px rgba(0,0,0,0.65);
+	cursor: zoom-in;
+}
+
+/* Gallery Popup Dialog (< | IMAGE | > + X) */
+#gallery-lightbox {
+	margin: auto; padding: 0; border: 1px solid #444;
+	border-radius: 8px; background: #141418; color: #fff;
+	width: 92vw; height: 90vh; max-width: 94vw; max-height: 92vh;
+	box-shadow: 0 24px 70px rgba(0,0,0,0.92); outline: none;
+	overflow: hidden;
+}
+
+#gallery-lightbox::backdrop {
+	background: rgba(8, 8, 12, 0.88);
+	backdrop-filter: blur(4px);
+}
+
+.gal-popup-wrap {
+	position: relative; width: 100%; height: 100%;
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 16px; gap: 12px;
+}
+
+.gal-popup-close {
+	position: absolute; top: 12px; right: 14px; z-index: 5;
+	background: #2d2d30; color: #fff; border: 1px solid #666;
+	width: 34px; height: 34px; font-size: 16px; font-weight: bold;
+	border-radius: 6px; cursor: pointer; margin: 0; padding: 0;
+}
+.gal-popup-close:hover { background: #c62828; border-color: #c62828; }
+
+.gal-popup-counter {
+	position: absolute; top: 16px; left: 18px; z-index: 5;
+	background: rgba(0,0,0,0.65); color: #ddd;
+	padding: 4px 10px; border-radius: 4px; font-size: 13px;
+}
+
+.gal-popup-arrow {
+	background: rgba(45, 45, 48, 0.9); color: #fff;
+	border: 1px solid #555; width: 48px; height: 72px;
+	font-size: 24px; font-weight: bold; border-radius: 6px;
+	cursor: pointer; flex-shrink: 0; margin: 0; padding: 0;
+}
+.gal-popup-arrow:hover { background: #0078d7; border-color: #0078d7; }
+
+.gal-popup-wrap img {
+	max-width: calc(100% - 130px); max-height: calc(100% - 24px);
+	object-fit: contain; border-radius: 4px;
+	box-shadow: 0 10px 36px rgba(0,0,0,0.8);
+}
+
+/* SECTION: GALLERY END */
+
 
 </style>
 __EXTRA_HEAD__
@@ -323,6 +444,13 @@ __EXTRA_HEAD__
 			<div id="split-subtitle"></div>
 			<div id="split-container"></div>
 		</div>
+		<div id="gallery-slide">
+			<h1 id="gallery-slide-title"></h1>
+			<div id="gal-thumb-strip" class="gal-thumb-strip"></div>
+			<div class="gal-hero-stage">
+				<img id="gal-hero-img" alt="Selected screenshot" title="Click to open fullscreen gallery popup">
+			</div>
+		</div>
 		<div id="floating-note" title="Drag to reposition note">
 			<div id="floating-note-title"></div>
 			<div id="floating-note-body"></div>
@@ -330,6 +458,16 @@ __EXTRA_HEAD__
 	</div>
 
 	<dialog id="img-lightbox" onclick="this.close()"><img id="img-lightbox-target" alt="Zoomed" /></dialog>
+	
+	<dialog id="gallery-lightbox">
+		<div class="gal-popup-wrap">
+			<span id="gal-popup-counter" class="gal-popup-counter">1 / 35</span>
+			<button class="gal-popup-close" onclick="closeGallery()" title="Close (Esc)">✕</button>
+			<button class="gal-popup-arrow" onclick="stepGallery(-1)" title="Previous">‹</button>
+			<img id="gal-popup-img" alt="Popup preview">
+			<button class="gal-popup-arrow" onclick="stepGallery(1)" title="Next">›</button>
+		</div>
+	</dialog>
 
 	<div id="grid-overlay"></div>
 	<div id="bar">
@@ -405,6 +543,63 @@ __EXTRA_HEAD__
 		lightboxImg.src = img.src;
 		lightboxEl.showModal();
 	});
+	
+	const gallerySlideEl = document.getElementById("gallery-slide");
+	const galStripEl = document.getElementById("gal-thumb-strip");
+	const galHeroImg = document.getElementById("gal-hero-img");
+	const galDialog = document.getElementById("gallery-lightbox");
+	const galPopupImg = document.getElementById("gal-popup-img");
+	const galPopupCounter = document.getElementById("gal-popup-counter");
+	let galImages = [];
+	let galIdx = 0;
+
+	function selectGalleryImage(i) {
+		if (!galImages.length) return;
+		galIdx = (i + galImages.length) % galImages.length;
+		galHeroImg.src = galImages[galIdx];
+		galStripEl.querySelectorAll(".gal-thumb-item").forEach((el, k) => {
+			el.classList.toggle("active", k === galIdx);
+			if (k === galIdx) el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+		});
+		if (galDialog.open) {
+			galPopupImg.src = galImages[galIdx];
+			galPopupCounter.textContent = (galIdx + 1) + " / " + galImages.length;
+		}
+	}
+
+	function buildGallerySlide(s) {
+		galImages = Array.isArray(s.src) ? s.src : (s.src ? [s.src] : []);
+		galStripEl.innerHTML = "";
+		galImages.forEach((src, i) => {
+			const item = document.createElement("div");
+			item.className = "gal-thumb-item" + (i === 0 ? " active" : "");
+			item.innerHTML = `<img src="${src}"><span class="gal-thumb-num">${i + 1}</span>`;
+			item.onclick = () => selectGalleryImage(i);
+			galStripEl.appendChild(item);
+		});
+		if (galImages.length) selectGalleryImage(0);
+	}
+
+	galHeroImg.onclick = () => {
+		if (!galImages.length) return;
+		galPopupImg.src = galImages[galIdx];
+		galPopupCounter.textContent = (galIdx + 1) + " / " + galImages.length;
+		if (!galDialog.open) galDialog.showModal();
+	};
+
+	function stepGallery(delta) {
+		selectGalleryImage(galIdx + delta);
+	}
+
+	function closeGallery() {
+		if (galDialog.open) galDialog.close();
+		galPopupImg.src = "";
+	}
+
+	galDialog.addEventListener("click", e => {
+		if (e.target === galDialog) closeGallery();
+	});
+
 
 	/* Grid overlay */
 	const enableGrid = __ENABLE_GRID__;
@@ -506,6 +701,7 @@ __EXTRA_HEAD__
 	
 	let stepRevealed = 0;
 	let stepTotal = 0;
+	let stepItems = [];
 	let stepAutoTimer = null;
 
 	function clearStepTimer() {
@@ -515,35 +711,55 @@ __EXTRA_HEAD__
 		}
 	}
 
+	function clearAnimClasses(el) {
+		el.className = el.className.replace(/\banim-\S+/g, "").trim();
+	}
+
 	function applySlideAnimation(s, containerEl) {
 		clearStepTimer();
 		stepRevealed = 0;
 		stepTotal = 0;
+		stepItems = [];
+
 		const rawAnim = (s.anim || "").trim().toLowerCase();
 		if (!rawAnim || rawAnim === "none") return;
 
 		const [effect, mode, third] = rawAnim.split(":").map(x => x.trim());
-		const validEffects = ["fade", "slide-up", "slide-left", "zoom-in"];
-		const cls = validEffects.includes(effect) ? `anim-${effect}` : "anim-fade";
+		const cls = effect ? ("anim-" + effect) : "anim-fade";
 
 		const panes = containerEl.querySelectorAll(".split-pane");
-		if (mode === "stagger" && panes.length > 1) {
+		const listItems = containerEl.querySelectorAll("li");
+
+		if (mode === "stagger-li" && listItems.length > 0) {
+			listItems.forEach((li, i) => {
+				if (effect === "cardpop") li.classList.add("li-card-pop");
+				li.classList.add(cls);
+				li.style.animationDelay = (i * 110) + "ms";
+			});
+		} else if (mode === "stagger" && panes.length > 1) {
 			panes.forEach((p, i) => {
 				p.classList.add(cls);
-				p.style.animationDelay = `${i * 130}ms`;
+				p.style.animationDelay = (i * 130) + "ms";
 			});
-		} else if (mode === "step" && panes.length > 1) {
-			stepTotal = panes.length;
+		} else if (
+			(mode === "step" && panes.length > 1) ||
+			(mode === "step-li" && listItems.length > 0)
+		) {
+			const isLi = (mode === "step-li");
+			stepItems = Array.from(isLi ? listItems : panes);
+			stepTotal = stepItems.length;
 			stepRevealed = 1;
-			panes.forEach((p, i) => {
+
+			stepItems.forEach((el, i) => {
+				if (isLi && effect === "cardpop") el.classList.add("li-card-pop");
 				if (i === 0) {
-					p.classList.add(cls);
+					el.classList.add(cls);
 				} else {
-					p.classList.add("pane-step-hidden");
+					el.classList.add("pane-step-hidden");
+					el.dataset.stepAnim = cls;
 				}
 			});
 
-			// Auto-reveal remaining panes if ":reveal" or ":reveal=1000" is specified
 			if (third && third.startsWith("reveal")) {
 				const delayMs = parseInt(third.split("=")[1], 10) || 800;
 				stepAutoTimer = setInterval(() => {
@@ -555,12 +771,11 @@ __EXTRA_HEAD__
 				}, delayMs);
 			}
 		} else {
-			containerEl.classList.remove("anim-fade", "anim-slide-up", "anim-slide-left", "anim-zoom-in");
+			clearAnimClasses(containerEl);
 			void containerEl.offsetWidth;
 			containerEl.classList.add(cls);
 		}
 	}
-
 	
 	const slides = __SLIDES_JSON__;
 	let idx = 0;
@@ -607,7 +822,7 @@ __EXTRA_HEAD__
 		});
 	}
 	
-	// SECTION: buildSplitPanes
+	/* SECTION: buildSplitPanes */
 	function buildSplitPanes(s) {
 		splitContainerEl.innerHTML = "";
 		activeSplitResets = [];
@@ -702,12 +917,18 @@ __EXTRA_HEAD__
 		resetZoom();
 		if (!slides.length) return;
 		const s = slides[idx];
-		document.body.style.background = s.background;
+		document.body.style.background = s.background || "";
 		imgEl.style.display = "none";
 		textSlideEl.style.display = "none";
 		splitSlideEl.style.display = "none";
+		gallerySlideEl.style.display = "none";
 		floatNoteEl.style.display = "none";
-		if (s.type === "split" || s.variant) {
+		if (s.type === "gallery") {
+			gallerySlideEl.style.display = "flex";
+			document.getElementById("gallery-slide-title").innerHTML = s.title || "";
+			buildGallerySlide(s);
+			applySlideAnimation(s, gallerySlideEl);
+		} else if (s.type === "split" || s.variant) {
 			splitSlideEl.style.display = "flex";
 			document.getElementById("split-slide-title").innerHTML = s.title || "";
 			const subEl = document.getElementById("split-subtitle");
@@ -750,13 +971,11 @@ __EXTRA_HEAD__
 	
 	function next() {
 		if (stepTotal > 0 && stepRevealed < stepTotal) {
-			const s = slides[idx];
-			const effect = (s.anim || "fade").split(":")[0].trim();
-			const cls = ["fade", "slide-up", "slide-left", "zoom-in"].includes(effect) ? `anim-${effect}` : "anim-fade";
-			const panes = splitContainerEl.querySelectorAll(".split-pane");
-			const target = panes[stepRevealed];
+			const target = stepItems[stepRevealed];
 			if (target) {
+				const cls = target.dataset.stepAnim || "anim-fade";
 				target.classList.remove("pane-step-hidden");
+				void target.offsetWidth;
 				target.classList.add(cls);
 			}
 			stepRevealed++;
@@ -766,8 +985,25 @@ __EXTRA_HEAD__
 		render();
 	}
 
+	function prev() {
+		const wasAuto = Boolean(stepAutoTimer);
+		clearStepTimer();
+		if (!wasAuto && stepTotal > 0 && stepRevealed > 1) {
+			stepRevealed--;
+			const target = stepItems[stepRevealed];
+			if (target) {
+				clearAnimClasses(target);
+				target.classList.add("pane-step-hidden");
+			}
+			return;
+		}
+		stepRevealed = 0;
+		stepTotal = 0;
+		stepItems = [];
+		idx = (idx - 1 + slides.length) % slides.length;
+		render();
+	}
 
-	function prev() { idx = (idx - 1 + slides.length) % slides.length; render(); }
 
 	function toggleNote() {
 		notesVisible = !notesVisible;
@@ -818,8 +1054,17 @@ __EXTRA_HEAD__
 		window.addEventListener("touchend", () => { dragging = false; });
 	})(floatNoteEl);
 
+	document.addEventListener("keyup", e => {
+		if (e.key === " ") next();
+	});
 
 	document.addEventListener("keydown", e => {
+		if (galDialog && galDialog.open) {
+			if (e.key === "Escape") { closeGallery(); return; }
+			if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); stepGallery(1); return; }
+			if (e.key === "ArrowLeft") { e.preventDefault(); stepGallery(-1); return; }
+			return;
+		}
 		if (e.key === "Escape") {
 			if (lightboxEl.open) { lightboxEl.close(); return; }
 			if (gridOpen) { toggleGrid(false); return; }
@@ -828,7 +1073,7 @@ __EXTRA_HEAD__
 			return;
 		}
 		if (lightboxEl.open) return;
-		if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") next();
+		if (e.key === "ArrowRight" || e.key === "PageDown") next();
 		else if (e.key === "ArrowLeft" || e.key === "PageUp") prev();
 		else if (e.key === "0") {
 			if (zoomEnabled) resetZoom();
@@ -876,7 +1121,7 @@ __EXTRA_HEAD__
 
 
 	render();
-	// SECTION: AUDIO BEGIN
+	/* SECTION: AUDIO BEGIN */
 	class JsonSynth {
 		constructor(ctx, destination) {
 			this.ctx = ctx;
@@ -1225,7 +1470,7 @@ __EXTRA_HEAD__
 	if (btnAudio) {
 		btnAudio.onclick = () => audioActive ? stopAudioViz() : startAudioViz();
 	}
-	// SECTION: AUDIO END
+	/* SECTION: AUDIO END */
 
 </script>
 __AMBIENT__
