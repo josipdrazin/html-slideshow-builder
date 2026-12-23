@@ -61,9 +61,26 @@ def main():
 	parser.add_argument("--pptx", nargs="?", const=True, default=False, help="Also build a PowerPoint deck (e.g. presentation.pptx)")
 	parser.add_argument("--pptx-mode", choices=["snapshot", "editable"], default="editable", help="PPTX mode: snapshot (default) or editable (dom-to-pptx)")
 	parser.add_argument("--browser", default="", help="Path or name of a Chromium browser binary to use for PDF/PPTX export",)
+    parser.add_argument("--ui", action="store_true", default=False, help="Launch local Web UI editor")
+	parser.add_argument("-p", "--port", type=int, default=8765, help="Local Web UI port (default: 8765)")
 
 
 	args = parser.parse_args()
+
+	if args.ui:
+		from .ui_server import run_ui
+		run_ui(
+			args.target,
+			out_html=args.output,
+			enable_grid=args.grid,
+			review=args.review,
+			template=args.template,
+			browser=args.browser,
+			watch=args.watch,
+			port=args.port,
+		)
+		return
+
 	run_build(args)
 
 	if args.watch:
