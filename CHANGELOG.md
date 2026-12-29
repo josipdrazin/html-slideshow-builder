@@ -2,6 +2,19 @@
 
 All notable changes to **Portable HTML Slideshow Builder** will be documented in this file.
 
+## - 2026-12-29
+
+### Added
+- **Interactive Gallery Slide Type (`"type": "gallery"`):** Hero preview stage with a scrollable thumbnail strip (`createImageBitmap` off-main-thread downscaling + `IntersectionObserver`), keyboard/lightbox stepping, and adjacent image preloading.
+- **Deduplicated Media Packing & Sealed Media Vault:** Added `MediaPacker` (`builder.py`) with SHA-256 deduplication emitting compact `pack:offset:length:mime` tokens into `<template id="media-pack">`, paired with `MediaVaultGuard` (`template.html`) using a closed ShadowRoot store, MIME allowlisting, SVG DOM sanitization, and capped `ObjectURL` lifecycle management.
+- **Visual Slide Editor (`ui_server.py` & `editor.html`):** Browser-based local UI server for editing manifests and previewing decks.
+- **Mobile & Touch Swipe Gestures:** Added horizontal swipe navigation on the stage, hero gallery images, and full-screen `<dialog>` lightbox while preserving native momentum scrolling on thumbnail strips.
+- **Multi-Track JSON Synth & Lookahead Audio Scheduler:** Added `JsonSynth` and RTTTL support alongside hardware-clock (`AudioContext.currentTime`) lookahead scheduling so audio playback remains uninterrupted during heavy slide/gallery transitions.
+- **Back/Forward Cache (`pageshow`) Recovery:** Automatically refreshes invalidated `ObjectURL`s and `ImageBitmap` caches when navigating back to a presentation.
+
+### Changed
+- **Unified Media Pipeline:** Routed all slide image types (`image`, `split`, `gallery`, and inline `data:` URIs) through `MediaPacker` and transparent `MutationObserver` hydration, keeping `const slides` clean and reducing output file size and RAM usage.
+
 ## - 2026-12-13
 
 ### Added

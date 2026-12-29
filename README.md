@@ -20,21 +20,25 @@ Built for **schools, programming lessons, and offline technical walkthroughs**�
 * **Custom Backgrounds & Ambient Overlays:** Set any CSS `"background"` and optionally enable built-in `"ambient"` particle overlays (`"snow"`, `"leaves"`, `"starfield"`, `"confetti"`, or your own `.html` snippet).
 * **Web Audio Visualizer (`🎵`):** Real-time frequency spectrum bars and bass-reactive slide bounce powered by the browser's Web Audio API—supports a built-in `"synth"` preset, multi-track inline JSON synthesis (`JsonSynth`), RTTTL ringtone strings, embedded audio files (`.mp3`, `.wav`, `.ogg`), or live microphone input.
 * **Library-Agnostic Plugin Hooks:** Drop in Mermaid, Chart.js, KaTeX, or custom stylesheets via `"scripts"` and `"onRender"` without modifying the compiler.
+* **Interactive Gallery Slides (`"type": "gallery"`):** Showcase large image sets with a hero viewer, lazy-decoded virtual thumbnail strip, full-screen lightbox stepping, and touch swipe support.
+* **Deduplicated Media Vault (`MediaPacker` & `MediaVaultGuard`):** SHA-256 deduplicates repeated images across slides into a single `<template id="media-pack">` stream, decodes slices on demand into capped `ObjectURL`s, and sanitizes inline SVGs before rendering.
+* **Touch & Mobile Ready:** Supports horizontal swipe navigation on slides, gallery hero images, and lightboxes, plus automatic `pageshow` cache recovery on back navigation.
 
 ---
 
 ## Project Structure
 
 ```text
-html-slideshow-builder/
 ├── html_slideshow_builder/
 │   ├── __init__.py         # Package exports & version (0.3.0)
 │   ├── __main__.py         # CLI entry point & `--watch` loop (`python -m html_slideshow_builder`)
 │   ├── dsl.py              # Symbolic 2D grid, line-range, crop parser & code extractor
 │   ├── presets.py          # Built-in ambient overlays (snow, leaves, starfield, confetti)
-│   ├── builder.py          # Core HTML slideshow compiler, WebP pipeline & syntax highlighter
+│   ├── builder.py          # Core HTML slideshow compiler, MediaPacker & syntax highlighter
 │   ├── exporter.py         # Article HTML, PDF (Edge/Chrome) & PowerPoint (editable/snapshot) exporters
-│   └── template.html       # Self-contained HTML/CSS/JS player & Web Audio visualizer
+│   ├── ui_server.py        # Local visual editor backend server
+│   ├── editor.html         # Browser-based visual manifest editor UI
+│   └── template.html       # Self-contained player, MediaVaultGuard & Web Audio visualizer
 ├── make_html_slideshow.py  # Convenience CLI wrapper
 ├── pyproject.toml          # Package metadata, optional export extras & `html-slideshow` CLI
 ├── examples/               # Ready-to-run starter deck
@@ -214,28 +218,18 @@ Any `.js` or `.css` file listed in `"scripts"` is bundled automatically, and `"o
 }
 ```
 
-#### 5. This also works
-```
+#### 5. Multi-Image Gallery (`"type": "gallery"`)
+Displays a hero preview above a lazy-decoded thumbnail strip with keyboard arrows, touch swipe, and lightbox navigation:
+
+```json
 {
-      "type": "split",
-      "variant": "(text:75 | text | text | img)::20 / (text | text | text)::80 / (text | text | text | text)::10",
-      "title": "2. Symbolic 2D Layout DSL",
-      "note": "<p style=\"white-space: pre-wrap; text-wrap: wrap; overflow-wrap: break-word; word-break: break-word; overflow: hidden;\">Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>",
-      "src": ["white-background-image.png"],
-      "body": [
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>",
-		"<div style='width:100px;height;100%;background-color:blue;'>div</div>"
-      ]
-    }
+  "type": "gallery",
+  "title": "5. UI Screenshots",
+  "note": "Click any thumbnail or swipe to browse all captures.",
+  "src": ["screen_01.webp", "screen_02.webp", "screen_03.webp"]
+}
 ```
+
 ---
 
 ## Animations (`"anim"`)
@@ -267,9 +261,13 @@ Set `"anim"` globally at the root or per-slide:
 | 🎵 Button | Toggle Web Audio spectrum visualizer & bass slide bounce |
 
 ---
+## Support This Project
 
-## Support
-If my works helped you in any way, you can [support the project via Revolut](https://revolut.me/josipdrazin).
+If these tools save you time and you'd like to support further development, you can **[support the project via Revolut](https://revolut.me/josipdrazin)** (supports cards, Apple Pay, Google Pay, and Revolut transfers).
+
+Other ways to help:
+- ⭐ **Star the repository** so more Notepad++ users can discover it
+- 🐛 **Report bugs or suggest features** by opening an issue
 
 ---
 

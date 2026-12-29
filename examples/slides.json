@@ -3,6 +3,8 @@
   "background": "#0b0d14",
   "ambient": "snow",
   "anim": "fade:step:reveal=120",
+  "audio": "synth",
+  "beatBounce": true,
   "slides": [
     {
       "type": "split",

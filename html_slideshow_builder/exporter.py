@@ -1024,6 +1024,7 @@ def export_pdf_browser(
 			browser_exe,
 			"--headless=new",
 			"--disable-gpu",
+			"--allow-file-access-from-files",
 			"--no-pdf-header-footer",
 			"--window-size=1280,720",
 			f"--print-to-pdf={pdf_path.resolve()}",

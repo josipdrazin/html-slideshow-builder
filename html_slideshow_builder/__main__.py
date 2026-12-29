@@ -28,12 +28,16 @@ def snapshot_mtimes(folder: Path, ignore_names: set[str]) -> dict[Path, float]:
 
 
 def run_build(args):
+	skip_html = args.no_html or (not args.output and bool(args.pdf or args.pptx or args.article))
 	out_path, compiled_slides, html_out = build_presentation(
 		args.target,
 		out_html=args.output,
 		enable_grid=args.grid,
+		pack_binary=args.pack,
 		review=args.review,
 		template=args.template,
+		write_html=not skip_html,
+		inline_media=not skip_html,
 	)
 	folder = out_path.parent
 
@@ -52,6 +56,12 @@ def main():
 	parser.add_argument("target", nargs="?", default=".", help="Target directory containing slides.json and images (default: current directory)")
 	parser.add_argument("-o", "--output", default="", help="Output HTML filename (default: presentation.html)")
 	parser.add_argument("--grid", action="store_true", default=False, help="Enable thumbnail grid overview button")
+	parser.add_argument(
+		"--pack",
+		action=argparse.BooleanOptionalAction,
+		default=None,
+		help="Append raw binary images after </html> instead of Base64 (auto-enabled for 15+ gallery images)",
+	)
 	parser.add_argument("--review", action="store_true", default=False, help="Prepend source image filenames to slide titles")
 	parser.add_argument("-t", "--template", default="", help="Custom HTML template filename or path")
 	parser.add_argument("-w", "--watch", action="store_true", default=False, help="Watch folder for changes and rebuild automatically")
@@ -61,8 +71,9 @@ def main():
 	parser.add_argument("--pptx", nargs="?", const=True, default=False, help="Also build a PowerPoint deck (e.g. presentation.pptx)")
 	parser.add_argument("--pptx-mode", choices=["snapshot", "editable"], default="editable", help="PPTX mode: snapshot (default) or editable (dom-to-pptx)")
 	parser.add_argument("--browser", default="", help="Path or name of a Chromium browser binary to use for PDF/PPTX export",)
-    parser.add_argument("--ui", action="store_true", default=False, help="Launch local Web UI editor")
+	parser.add_argument("--ui", action="store_true", default=False, help="Launch local Web UI editor")
 	parser.add_argument("-p", "--port", type=int, default=8765, help="Local Web UI port (default: 8765)")
+	parser.add_argument("--no-html", action="store_true", default=False, help="Skip writing presentation.html to disk (useful when only exporting --pdf, --pptx, or --article)")
 
 
 	args = parser.parse_args()

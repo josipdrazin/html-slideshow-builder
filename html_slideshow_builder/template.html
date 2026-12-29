@@ -213,7 +213,7 @@ button {
 button:hover { background: #0078d7; border-color: #0078d7; }
 button.active { background: #0078d7; border-color: #1c97ea; }
 
-/* SECTION: GRID BEGIN */
+/* SECTION: CSS GRID BEGIN */
 
 #grid-overlay {
 	position: fixed; inset: 0 0 42px 0; background: rgba(15, 15, 18, 0.96);
@@ -228,7 +228,7 @@ button.active { background: #0078d7; border-color: #1c97ea; }
 }
 .grid-card:hover { border-color: #4fc3f7; }
 .grid-card.active { border-color: #0078d7; background: #232834; }
-.grid-card img {
+.grid-card img, .grid-card canvas {
 	width: 100%; height: 110px; object-fit: contain; background: #111;
 	border-radius: 3px; margin-bottom: 8px;
 }
@@ -241,8 +241,8 @@ button.active { background: #0078d7; border-color: #1c97ea; }
 	font-size: 12px; font-weight: bold; color: #eee;
 	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* SECTION: GRID END */
-/* SECTION: ANIMS BEGIN */
+/* :SECTION CSS GRID END */
+/* SECTION: CSS ANIMS BEGIN */
 
 @keyframes animFade {
 	from { opacity: 0; }
@@ -292,7 +292,7 @@ li.li-card-pop {
 	pointer-events: none;
 }
 
-/* SECTION: ANIMS END */
+/* :SECTION CSS ANIMS END */
 
 .split-pane {
 	position: relative;
@@ -323,7 +323,7 @@ body {
 	transition: background 0.4s ease;
 }
 
-/* SECTION: GALLERY BEGIN */
+/* SECTION: CSS GALLERY BEGIN */
 /* Gallery Filmstrip + Hero Preview Slide */
 #gallery-slide {
 	width: 94vw; height: calc(100vh - 76px);
@@ -352,7 +352,7 @@ body {
 .gal-thumb-item:hover { opacity: 1; border-color: #4fc3f7; }
 .gal-thumb-item.active { opacity: 1; border-color: #0078d7; transform: translateY(-2px); }
 
-.gal-thumb-item img {
+.gal-thumb-item img, .gal-thumb-item canvas {
 	width: 100%; height: 100%; object-fit: cover; display: block;
 }
 
@@ -423,7 +423,11 @@ body {
 	box-shadow: 0 10px 36px rgba(0,0,0,0.8);
 }
 
-/* SECTION: GALLERY END */
+#gal-popup-img {
+	touch-action: pinch-zoom;
+}
+
+/* :SECTION CSS GALLERY END */
 
 
 </style>
@@ -484,10 +488,9 @@ __EXTRA_HEAD__
 		<div id="counter"></div>
 	</div>
 
-
+<template id="media-pack">__SCRIPT_MEDIA_PACK__</template>
 <script>
-
-
+	const BASE_TITLE = document.title;
 	let zoomScale = 1, panX = 0, panY = 0;
 	const viewportEl = document.getElementById("text-slide-viewport");
 	const slideBodyEl = document.getElementById("text-slide-body");
@@ -550,40 +553,80 @@ __EXTRA_HEAD__
 	const galDialog = document.getElementById("gallery-lightbox");
 	const galPopupImg = document.getElementById("gal-popup-img");
 	const galPopupCounter = document.getElementById("gal-popup-counter");
+
 	let galImages = [];
 	let galIdx = 0;
+	let _heroLoadSeq = 0;
 
-	function selectGalleryImage(i) {
+	async function selectGalleryImage(i) {
 		if (!galImages.length) return;
 		galIdx = (i + galImages.length) % galImages.length;
-		galHeroImg.src = galImages[galIdx];
+		const seq = ++_heroLoadSeq;
+
+		const slideTitle = (slides[idx] && slides[idx].title) ? slides[idx].title : "Gallery";
+		const label = `${slideTitle} — Image ${galIdx + 1} of ${galImages.length}`;
+
+		// Update active thumbnail UI immediately
 		galStripEl.querySelectorAll(".gal-thumb-item").forEach((el, k) => {
-			el.classList.toggle("active", k === galIdx);
-			if (k === galIdx) el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+			const isActive = (k === galIdx);
+			el.classList.toggle("active", isActive);
+			el.setAttribute("aria-current", isActive ? "true" : "false");
+			if (isActive) el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
 		});
+
+		galHeroImg.alt = label;
+		const loadedUrl = await setManagedImage(galHeroImg, galImages[galIdx], () => seq === _heroLoadSeq);
+		if (seq !== _heroLoadSeq || !loadedUrl) return;
+
 		if (galDialog.open) {
-			galPopupImg.src = galImages[galIdx];
-			galPopupCounter.textContent = (galIdx + 1) + " / " + galImages.length;
+			galPopupImg.alt = label;
+			galPopupImg.src = loadedUrl;
+			galPopupCounter.textContent = `${galIdx + 1} / ${galImages.length}`;
+		}
+
+		// Warm up next & previous packed images in the background so stepping is instant
+		if (galImages.length > 1) {
+			preloadPackEntry(galImages[(galIdx + 1) % galImages.length]);
+			preloadPackEntry(galImages[(galIdx - 1 + galImages.length) % galImages.length]);
 		}
 	}
 
 	function buildGallerySlide(s) {
 		galImages = Array.isArray(s.src) ? s.src : (s.src ? [s.src] : []);
-		galStripEl.innerHTML = "";
+		const frag = document.createDocumentFragment();
+
 		galImages.forEach((src, i) => {
 			const item = document.createElement("div");
 			item.className = "gal-thumb-item" + (i === 0 ? " active" : "");
-			item.innerHTML = `<img src="${src}"><span class="gal-thumb-num">${i + 1}</span>`;
+			item.setAttribute("role", "button");
+			item.tabIndex = 0;
+			item.setAttribute("aria-label", `View image ${i + 1}`);
+			item.appendChild(createThumbCanvas(src));
+
+			const badge = document.createElement("span");
+			badge.className = "gal-thumb-num";
+			badge.textContent = String(i + 1);
+			item.appendChild(badge);
+
 			item.onclick = () => selectGalleryImage(i);
-			galStripEl.appendChild(item);
+			item.onkeydown = (e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					selectGalleryImage(i);
+				}
+			};
+			frag.appendChild(item);
 		});
+
+		galStripEl.replaceChildren(frag);
 		if (galImages.length) selectGalleryImage(0);
 	}
 
 	galHeroImg.onclick = () => {
 		if (!galImages.length) return;
-		galPopupImg.src = galImages[galIdx];
-		galPopupCounter.textContent = (galIdx + 1) + " / " + galImages.length;
+		galPopupImg.alt = galHeroImg.alt;
+		galPopupImg.src = galHeroImg.src;
+		galPopupCounter.textContent = `${galIdx + 1} / ${galImages.length}`;
 		if (!galDialog.open) galDialog.showModal();
 	};
 
@@ -593,15 +636,22 @@ __EXTRA_HEAD__
 
 	function closeGallery() {
 		if (galDialog.open) galDialog.close();
-		galPopupImg.src = "";
 	}
 
-	galDialog.addEventListener("click", e => {
+	galDialog.addEventListener("close", () => {
+		galPopupImg.removeAttribute("src");
+	});
+
+	galDialog.addEventListener("click", (e) => {
 		if (e.target === galDialog) closeGallery();
 	});
 
+	galDialog.addEventListener("keydown", (e) => {
+		if (e.key === "ArrowLeft") { e.preventDefault(); stepGallery(-1); }
+		else if (e.key === "ArrowRight") { e.preventDefault(); stepGallery(1); }
+	});
 
-	/* Grid overlay */
+	/* SECTION: Grid overlay BEGIN */
 	const enableGrid = __ENABLE_GRID__;
 	const gridEl = document.getElementById("grid-overlay");
 	const gridBtn = document.getElementById("grid-btn");
@@ -618,22 +668,34 @@ __EXTRA_HEAD__
 		return m ? m[1] : null;
 	}
 
-	function toggleGrid(forceState) {
+		function toggleGrid(forceState) {
 		if (!enableGrid) return;
 		gridOpen = (typeof forceState === "boolean") ? forceState : !gridOpen;
-		if (gridBtn) gridBtn.className = gridOpen ? "active" : "";
+		if (gridBtn) {
+			gridBtn.className = gridOpen ? "active" : "";
+			gridBtn.setAttribute("aria-expanded", String(gridOpen));
+		}
 		if (!gridOpen) {
 			gridEl.style.display = "none";
+			gridEl.innerHTML = "";
 			return;
 		}
 		gridEl.innerHTML = "";
 		slides.forEach((s, i) => {
+			const isActive = (i === idx);
+			const slideTitle = (i + 1) + ". " + (s.title || s.name || "Slide");
+
 			const card = document.createElement("div");
-			card.className = "grid-card" + (i === idx ? " active" : "");
+			card.className = "grid-card" + (isActive ? " active" : "");
+			card.setAttribute("role", "button");
+			card.tabIndex = 0;
+			card.setAttribute("aria-label", slideTitle);
+			if (isActive) card.setAttribute("aria-current", "true");
+
 			const thumbSrc = getSlideThumb(s);
 			if (thumbSrc) {
-				const thumb = document.createElement("img");
-				thumb.src = thumbSrc;
+				const thumb = createThumbCanvas(thumbSrc);
+				thumb.style.cssText = "width:100%; height:110px; object-fit:contain; background:#111; border-radius:3px; margin-bottom:8px;";
 				card.appendChild(thumb);
 			} else {
 				const preview = document.createElement("div");
@@ -641,19 +703,31 @@ __EXTRA_HEAD__
 				preview.textContent = s.title || "Text / Diagram Slide";
 				card.appendChild(preview);
 			}
+
 			const label = document.createElement("div");
 			label.className = "grid-card-label";
-			label.textContent = (i + 1) + ". " + (s.title || s.name || "Slide");
+			label.textContent = slideTitle;
 			card.appendChild(label);
-			card.onclick = () => {
+
+			const selectSlide = () => {
 				idx = i;
 				toggleGrid(false);
 				render();
 			};
+			card.onclick = selectSlide;
+			card.onkeydown = (e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					e.stopPropagation();
+					selectSlide();
+				}
+			};
+
 			gridEl.appendChild(card);
 		});
 		gridEl.style.display = "grid";
 	}
+	/* :SECTION Grid overlay END */
 	
 	let activeSplitResets = [];
 	let wasDragged = false;
@@ -777,7 +851,244 @@ __EXTRA_HEAD__
 		}
 	}
 	
+	/* SECTION: SEALED MEDIA VAULT & GUARD BEGIN */
+	class MediaVaultGuard {
+		static RASTER_MIMES = new Set(["image/webp", "image/png", "image/jpeg", "image/gif", "image/avif"]);
+		static VECTOR_MIMES = new Set(["image/svg+xml"]);
+
+		constructor(templateId = "media-pack") {
+			let store = null;
+
+			const ensureSealed = () => {
+				if (store) return store;
+				const tpl = document.getElementById(templateId);
+				const rawPack = tpl ? (tpl.content ? tpl.content.textContent : tpl.textContent).trim() : "";
+				if (tpl) tpl.remove();
+
+				const host = document.createElement("div");
+				host.hidden = true;
+				const shadow = host.attachShadow({ mode: "closed" });
+				store = document.createTextNode(rawPack);
+				shadow.appendChild(store);
+				return store;
+			};
+
+			this._readSlice = (offset, length) => {
+				const data = ensureSealed().nodeValue || "";
+				if (!Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length <= 0 || offset + length > data.length) {
+					throw new Error("MediaVaultGuard: slice bounds out of range");
+				}
+				return data.slice(offset, offset + length);
+			};
+
+			Object.freeze(this);
+		}
+
+		static sanitizeSvgBytes(rawBytes) {
+			const svgText = new TextDecoder("utf-8").decode(rawBytes);
+			const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+			if (doc.querySelector("parsererror")) {
+				throw new Error("MediaVaultGuard: malformed SVG payload");
+			}
+
+			// Strip executable elements
+			doc.querySelectorAll("script, foreignObject, iframe, object, embed").forEach(el => el.remove());
+
+			// Strip inline on* event handlers and javascript:/data:text/html hrefs
+			for (const el of doc.querySelectorAll("*")) {
+				for (const attr of Array.from(el.attributes)) {
+					const name = attr.name.toLowerCase();
+					const val = attr.value.trim().toLowerCase();
+					if (name.startsWith("on")) {
+						el.removeAttribute(attr.name);
+					} else if ((name === "href" || name === "xlink:href") && /^(javascript:|data:text\/html)/i.test(val)) {
+						el.removeAttribute(attr.name);
+					}
+				}
+			}
+
+			const cleanXml = new XMLSerializer().serializeToString(doc.documentElement);
+			return new Blob([cleanXml], { type: "image/svg+xml;charset=utf-8" });
+		}
+
+		resolveToken(token) {
+			if (typeof token !== "string" || !token.startsWith("pack:")) return null;
+			const [, offStr, lenStr, rawMime] = token.split(":");
+			const mime = (rawMime || "").toLowerCase();
+
+			if (!MediaVaultGuard.RASTER_MIMES.has(mime) && !MediaVaultGuard.VECTOR_MIMES.has(mime)) {
+				throw new Error(`MediaVaultGuard: blocked disallowed MIME type "${mime}"`);
+			}
+
+			const sliceB64 = this._readSlice(Number(offStr), Number(lenStr));
+			const bytes = typeof Uint8Array.fromBase64 === "function"
+				? Uint8Array.fromBase64(sliceB64)
+				: Uint8Array.from(atob(sliceB64), c => c.charCodeAt(0));
+
+			if (MediaVaultGuard.VECTOR_MIMES.has(mime)) {
+				return MediaVaultGuard.sanitizeSvgBytes(bytes);
+			}
+			return new Blob([bytes], { type: mime });
+		}
+	}
+
+	const mediaVault = new MediaVaultGuard("media-pack");
+	/* :SECTION SEALED MEDIA VAULT & GUARD END */
+
+	/* SECTION: MEDIA PACK & VIRTUAL THUMBS BEGIN */
+	const _liveSlideUrls = new Map();     // token -> active ObjectURL (revoked on slide change)
+	const _thumbPromiseCache = new Map(); // token -> Promise<ImageBitmap>
+
+	function releaseSlideMedia() {
+		if (typeof _heroLoadSeq !== "undefined") _heroLoadSeq++;
+		if (typeof _thumbQueue !== "undefined") _thumbQueue.length = 0;
+		for (const url of _liveSlideUrls.values()) URL.revokeObjectURL(url);
+		_liveSlideUrls.clear();
+		if (typeof galStripEl !== "undefined" && galStripEl) galStripEl.replaceChildren();
+		if (typeof galHeroImg !== "undefined" && galHeroImg) galHeroImg.removeAttribute("src");
+		if (typeof imgEl !== "undefined" && imgEl) imgEl.removeAttribute("src");
+	}
+
+	async function resolveMediaBlob(src) {
+		const packedBlob = mediaVault.resolveToken(src);
+		if (packedBlob) return packedBlob;
+
+		const res = await fetch(src);
+		if (!res.ok) throw new Error(`Failed to fetch media (${res.status}): ${src}`);
+		return await res.blob();
+	}
+
+	async function setManagedImage(imgElement, src, isStillCurrent = () => true) {
+		if (!imgElement || !src) return null;
+
+		// Non-packed URLs (http, data:, relative paths) assign directly
+		if (typeof src !== "string" || !src.startsWith("pack:")) {
+			if (!isStillCurrent()) return null;
+			imgElement.src = src;
+			return src;
+		}
+
+		let url = _liveSlideUrls.get(src);
+		if (!url) {
+			const blob = await resolveMediaBlob(src);
+			if (!isStillCurrent()) return null;
+			url = URL.createObjectURL(blob);
+
+			// Cap active slide ObjectURLs to 12 entries
+			if (_liveSlideUrls.size >= 12) {
+				const oldestKey = _liveSlideUrls.keys().next().value;
+				URL.revokeObjectURL(_liveSlideUrls.get(oldestKey));
+				_liveSlideUrls.delete(oldestKey);
+			}
+			_liveSlideUrls.set(src, url);
+		}
+
+		if (!isStillCurrent()) return null;
+		imgElement.src = url;
+		return url;
+	}
+
+	// Automatically hydrates ANY <img> in the document when src="pack:offset:length:mime" is set
+	const _packImgObserver = new MutationObserver((mutations) => {
+		for (const m of mutations) {
+			const img = m.target;
+			if (img.tagName !== "IMG") continue;
+			const rawSrc = img.getAttribute("src");
+			if (!rawSrc || !rawSrc.startsWith("pack:") || img._hydratingPack === rawSrc) continue;
+
+			img._hydratingPack = rawSrc;
+			setManagedImage(img, rawSrc, () => img.getAttribute("src") === rawSrc)
+				.catch(err => console.warn("Failed to hydrate packed image:", err))
+				.finally(() => { if (img._hydratingPack === rawSrc) img._hydratingPack = null; });
+		}
+	});
+	_packImgObserver.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["src"] });
+
+	function getThumbBitmap(src) {
+		const cacheKey = String(src);
+		let pending = _thumbPromiseCache.get(cacheKey);
+		if (!pending) {
+			pending = resolveMediaBlob(src)
+				.then(blob => createImageBitmap(blob, { resizeWidth: 180, resizeQuality: "medium" }))
+				.catch(err => {
+					_thumbPromiseCache.delete(cacheKey);
+					throw err;
+				});
+			_thumbPromiseCache.set(cacheKey, pending);
+		}
+		return pending;
+	}
+
+	const _thumbQueue = [];
+	let _thumbDraining = false;
+
+	function paintThumbCanvas(canvas) {
+		if (!canvas || canvas._thumbQueued) return;
+		canvas._thumbQueued = true;
+		_thumbObserver.unobserve(canvas);
+		_thumbQueue.push(canvas);
+		if (!_thumbDraining) drainThumbQueue();
+	}
+
+	async function drainThumbQueue() {
+		_thumbDraining = true;
+		while (_thumbQueue.length > 0) {
+			const canvas = _thumbQueue.shift();
+			if (!canvas.isConnected) continue;
+			try {
+				const bmp = await getThumbBitmap(canvas._mediaSrc);
+				canvas.width = bmp.width;
+				canvas.height = bmp.height;
+				canvas.getContext("2d").drawImage(bmp, 0, 0);
+			} catch (err) {
+				canvas._thumbQueued = false;
+				console.warn("Thumbnail decode failed:", err);
+			}
+			await new Promise(r => setTimeout(r, 16));
+		}
+		_thumbDraining = false;
+	}
+
+	const _thumbObserver = new IntersectionObserver((entries) => {
+		for (const entry of entries) {
+			if (entry.isIntersecting) paintThumbCanvas(entry.target);
+		}
+	}, {
+		root: typeof galStripEl !== "undefined" ? galStripEl : null,
+		rootMargin: "0px 450px"
+	});
+
+	if (typeof galStripEl !== "undefined" && galStripEl) {
+		let _stripScrollTicking = false;
+		galStripEl.addEventListener("scroll", () => {
+			if (_stripScrollTicking) return;
+			_stripScrollTicking = true;
+			requestAnimationFrame(() => {
+				_stripScrollTicking = false;
+				const stripRect = galStripEl.getBoundingClientRect();
+				galStripEl.querySelectorAll("canvas").forEach(canvas => {
+					if (canvas._thumbQueued) return;
+					const r = canvas.getBoundingClientRect();
+					if (r.right >= stripRect.left - 450 && r.left <= stripRect.right + 450) {
+						paintThumbCanvas(canvas);
+					}
+				});
+			});
+		}, { passive: true });
+	}
+
+	function createThumbCanvas(src) {
+		const canvas = document.createElement("canvas");
+		canvas.style.cssText = "width:100%; height:100%; object-fit:cover; display:block;";
+		canvas._mediaSrc = src;
+		_thumbObserver.observe(canvas);
+		return canvas;
+	}
+	/* :SECTION MEDIA PACK & VIRTUAL THUMBS END */
+
+	/* SECTION: JS SLIDES BEGIN */
 	const slides = __SLIDES_JSON__;
+	/* :SECTION JS SLIDES END */
 	let idx = 0;
 	let notesVisible = true;
 	const imgEl = document.getElementById("slide-img");
@@ -822,7 +1133,7 @@ __EXTRA_HEAD__
 		});
 	}
 	
-	/* SECTION: buildSplitPanes */
+	/* SECTION: JS BUILD AND RENDER BEGIN */
 	function buildSplitPanes(s) {
 		splitContainerEl.innerHTML = "";
 		activeSplitResets = [];
@@ -848,11 +1159,13 @@ __EXTRA_HEAD__
 
 			if (node.kind === "img") {
 				pane.classList.add("split-pane-img");
+				const imgIndex = (Array.isArray(s.src) ? s.src.length : 1) - imgQueue.length;
 				const imgSrc = imgQueue.shift();
 				if (imgSrc) {
 					const im = document.createElement("img");
-					im.src = imgSrc;
-					im.alt = s.title || "Slide image";
+					setManagedImage(im, imgSrc);
+					const customAlt = Array.isArray(s.alt) ? s.alt[imgIndex] : s.alt;
+					im.alt = customAlt || (s.title ? `${s.title} (${imgIndex + 1})` : `Slide image ${imgIndex + 1}`);
 					if (s.zoom) {
 						const zoomWrap = document.createElement("div");
 						zoomWrap.className = "split-zoom-target";
@@ -915,9 +1228,12 @@ __EXTRA_HEAD__
 	
 	function render() {
 		resetZoom();
+		releaseSlideMedia();
 		if (!slides.length) return;
 		const s = slides[idx];
 		document.body.style.background = s.background || "";
+		const plainTitle = (s.title || "").replace(/<[^>]*>/g, "").trim();
+		document.title = plainTitle ? `${plainTitle} — ${BASE_TITLE}` : BASE_TITLE;
 		imgEl.style.display = "none";
 		textSlideEl.style.display = "none";
 		splitSlideEl.style.display = "none";
@@ -945,7 +1261,8 @@ __EXTRA_HEAD__
 			applySlideAnimation(s, textSlideEl);
 		} else {
 			imgEl.style.display = "block";
-			imgEl.src = s.src;
+			imgEl.alt = plainTitle || s.name || `Slide ${idx + 1}`;
+			setManagedImage(imgEl, s.src);
 			applySlideAnimation(s, imgEl);
 			if (notesVisible && (s.note || s.title)) {
 				document.getElementById("floating-note-title").textContent = s.title || "";
@@ -1008,6 +1325,7 @@ __EXTRA_HEAD__
 	function toggleNote() {
 		notesVisible = !notesVisible;
 		document.getElementById("note-btn").className = notesVisible ? "active" : "";
+		document.getElementById("note-btn").setAttribute("aria-pressed", String(notesVisible));
 		render();
 	}
 
@@ -1054,17 +1372,23 @@ __EXTRA_HEAD__
 		window.addEventListener("touchend", () => { dragging = false; });
 	})(floatNoteEl);
 
-	document.addEventListener("keyup", e => {
-		if (e.key === " ") next();
-	});
+		document.addEventListener("keydown", e => {
+		const active = document.activeElement;
+		const isInteractiveFocused = active && active.matches("button, a, input, textarea, select, [role='button'], [tabindex]");
 
-	document.addEventListener("keydown", e => {
 		if (galDialog && galDialog.open) {
 			if (e.key === "Escape") { closeGallery(); return; }
-			if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); stepGallery(1); return; }
+			if (e.key === " ") {
+				if (isInteractiveFocused) return; // Let focused Close / Next / Prev dialog button handle Space
+				e.preventDefault();
+				if (!e.repeat) stepGallery(1);
+				return;
+			}
+			if (e.key === "ArrowRight") { e.preventDefault(); stepGallery(1); return; }
 			if (e.key === "ArrowLeft") { e.preventDefault(); stepGallery(-1); return; }
 			return;
 		}
+
 		if (e.key === "Escape") {
 			if (lightboxEl.open) { lightboxEl.close(); return; }
 			if (gridOpen) { toggleGrid(false); return; }
@@ -1073,6 +1397,14 @@ __EXTRA_HEAD__
 			return;
 		}
 		if (lightboxEl.open) return;
+
+		if (e.key === " ") {
+			if (isInteractiveFocused) return;
+			e.preventDefault();
+			if (!e.repeat) next();
+			return;
+		}
+
 		if (e.key === "ArrowRight" || e.key === "PageDown") next();
 		else if (e.key === "ArrowLeft" || e.key === "PageUp") prev();
 		else if (e.key === "0") {
@@ -1083,22 +1415,24 @@ __EXTRA_HEAD__
 		else if (e.key.toLowerCase() === "f") toggleFull();
 		else if (e.key.toLowerCase() === "g" && enableGrid) toggleGrid();
 	});
+
 	
-		/* Touch Swipe Navigation (Mobile / Tablet) */
+	/* Touch Swipe Navigation (Mobile / Tablet) */
 	(function enableTouchSwipe(stageEl) {
-		let startX = 0, startY = 0, tracking = false;
+		let startX = 0, startY = 0, tracking = false, onHero = false;
 
 		stageEl.addEventListener("touchstart", e => {
 			if (e.touches.length !== 1) { tracking = false; return; }
-			if (lightboxEl.open || (typeof gridOpen !== "undefined" && gridOpen) || zoomEnabled) {
+			if (lightboxEl.open || galDialog.open || (typeof gridOpen !== "undefined" && gridOpen) || zoomEnabled) {
 				tracking = false;
 				return;
 			}
-			// Ignore touches starting on zoomed split panes, floating note, or scrollable code/text boxes
-			if (e.target.closest("#float-note, pre, code, .split-pane-zoomable")) {
+			// Ignore touches starting on the thumbnail strip, zoomed split panes, floating note, or scrollable code/text boxes
+			if (e.target.closest("#gal-thumb-strip, #floating-note, pre, code, .split-pane-zoomable")) {
 				tracking = false;
 				return;
 			}
+			onHero = Boolean(e.target.closest("#gal-hero-img"));
 			startX = e.touches[0].clientX;
 			startY = e.touches[0].clientY;
 			tracking = true;
@@ -1112,16 +1446,70 @@ __EXTRA_HEAD__
 
 			// Trigger only on deliberate horizontal swipe (> 50px and clearly horizontal)
 			if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-				if (dx < 0) next();
-				else prev();
+				if (onHero && galImages.length > 1) {
+					stepGallery(dx < 0 ? 1 : -1);
+				} else {
+					if (dx < 0) next();
+					else prev();
+				}
 			}
 		}, { passive: true });
 	})(document.getElementById("stage"));
 
+	/* Touch Swipe Navigation inside Gallery Lightbox */
+	(function enableLightboxSwipe(dialogEl) {
+		let startX = 0, startY = 0, tracking = false;
 
+		dialogEl.addEventListener("touchstart", e => {
+			// Ignore multi-touch (e.g., pinch-to-zoom on full-screen photo)
+			if (e.touches.length !== 1 || galImages.length <= 1) {
+				tracking = false;
+				return;
+			}
+			startX = e.touches[0].clientX;
+			startY = e.touches[0].clientY;
+			tracking = true;
+		}, { passive: true });
 
-	render();
-	/* SECTION: AUDIO BEGIN */
+		dialogEl.addEventListener("touchend", e => {
+			if (!tracking || e.changedTouches.length !== 1) return;
+			tracking = false;
+			const dx = e.changedTouches[0].clientX - startX;
+			const dy = e.changedTouches[0].clientY - startY;
+
+			// Trigger only on deliberate horizontal swipe (> 50px and clearly horizontal)
+			if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+				stepGallery(dx < 0 ? 1 : -1);
+			}
+		}, { passive: true });
+	})(galDialog);
+
+	if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", () => {
+			_packText = null;
+			render();
+		});
+	} else {
+		render();
+	}
+	window.addEventListener("pageshow", (e) => {
+		if (!e.persisted) return;
+		for (const url of _liveSlideUrls.values()) URL.revokeObjectURL(url);
+		_liveSlideUrls.clear();
+		for (const pending of _thumbPromiseCache.values()) {
+			pending.then(bmp => { if (bmp && bmp.close) bmp.close(); }).catch(() => {});
+		}
+		_thumbPromiseCache.clear();
+
+		const savedGalIdx = typeof galIdx !== "undefined" ? galIdx : 0;
+		render();
+		if (typeof galImages !== "undefined" && galImages.length > 0) {
+			selectGalleryImage(savedGalIdx);
+		}
+	});
+
+	/* :SECTION JS BUILD AND RENDER END */
+	/* SECTION: JS AUDIO BEGIN */
 	class JsonSynth {
 		constructor(ctx, destination) {
 			this.ctx = ctx;
@@ -1291,7 +1679,7 @@ __EXTRA_HEAD__
 	const audioSrc = __AUDIO_SRC__;
 	const btnAudio = document.getElementById("btn-audio");
 	const vizCanvas = document.getElementById("audio-viz");
-	const vizCtx = vizCanvas ? vizCanvas.getContext("2d") : null;
+	const vizCtx = vizCanvas ? vizCanvas.getContext("2d") : null;	
 
 	let audioCtx = null, analyser = null, audioEl = null, micStream = null, vizRaf = null, audioActive = false;
 	let synthTimer = null;
@@ -1354,50 +1742,61 @@ __EXTRA_HEAD__
 
 	async function startAudioViz() {
 		try {
+			audioActive = true;
+			if (vizCanvas) vizCanvas.style.display = "block";
+			if (btnAudio) btnAudio.textContent = "⏹";
+
 			audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+			if (audioCtx.state === "suspended") await audioCtx.resume();
 			analyser = audioCtx.createAnalyser();
 			analyser.fftSize = 128;
 			analyser.smoothingTimeConstant = 0.78;
+
 
 			if (audioSrc === "synth") {
 				const bassNotes = [65.41, 65.41, 82.41, 98.00];
 				const arpNotes = [261.63, 329.63, 392.00, 523.25];
 				let step = 0;
-
-				const playStep = () => {
-					if (!audioCtx || !audioActive) return;
-					const now = audioCtx.currentTime;
-
-					if (step % 2 === 0) {
-						const bOsc = audioCtx.createOscillator();
-						const bGain = audioCtx.createGain();
-						bOsc.type = "triangle";
-						bOsc.frequency.setValueAtTime(bassNotes[(step / 2) % bassNotes.length], now);
-						bGain.gain.setValueAtTime(0.45, now);
-						bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
-						bOsc.connect(bGain);
-						bGain.connect(analyser);
-						bOsc.start(now);
-						bOsc.stop(now + 0.45);
-					}
-
-					const aOsc = audioCtx.createOscillator();
-					const aGain = audioCtx.createGain();
-					aOsc.type = "sine";
-					aOsc.frequency.setValueAtTime(arpNotes[step % arpNotes.length], now);
-					aGain.gain.setValueAtTime(0.14, now);
-					aGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-					aOsc.connect(aGain);
-					aGain.connect(analyser);
-					aOsc.start(now);
-					aOsc.stop(now + 0.22);
-
-					step++;
-				};
+				let nextNoteTime = audioCtx.currentTime + 0.05;
+				const stepDur = 0.25;
+				const lookaheadSec = 0.6; // Queue 600ms ahead on the hardware audio clock
 
 				analyser.connect(audioCtx.destination);
-				playStep();
-				synthTimer = setInterval(playStep, 250);
+
+				const scheduleAhead = () => {
+					if (!audioCtx || !audioActive) return;
+					while (nextNoteTime < audioCtx.currentTime + lookaheadSec) {
+						if (step % 2 === 0) {
+							const bOsc = audioCtx.createOscillator();
+							const bGain = audioCtx.createGain();
+							bOsc.type = "triangle";
+							bOsc.frequency.setValueAtTime(bassNotes[(step / 2) % bassNotes.length], nextNoteTime);
+							bGain.gain.setValueAtTime(0.45, nextNoteTime);
+							bGain.gain.exponentialRampToValueAtTime(0.001, nextNoteTime + 0.42);
+							bOsc.connect(bGain);
+							bGain.connect(analyser);
+							bOsc.start(nextNoteTime);
+							bOsc.stop(nextNoteTime + 0.45);
+						}
+
+						const aOsc = audioCtx.createOscillator();
+						const aGain = audioCtx.createGain();
+						aOsc.type = "sine";
+						aOsc.frequency.setValueAtTime(arpNotes[step % arpNotes.length], nextNoteTime);
+						aGain.gain.setValueAtTime(0.14, nextNoteTime);
+						aGain.gain.exponentialRampToValueAtTime(0.001, nextNoteTime + 0.2);
+						aOsc.connect(aGain);
+						aGain.connect(analyser);
+						aOsc.start(nextNoteTime);
+						aOsc.stop(nextNoteTime + 0.22);
+
+						nextNoteTime += stepDur;
+						step++;
+					}
+				};
+
+				scheduleAhead();
+				synthTimer = setInterval(scheduleAhead, 150); 
 			} else if (audioSrc !== null && typeof audioSrc === "object") {
 				// 2. JSON object synth
 				jsonSynth = new JsonSynth(audioCtx, analyser);
@@ -1422,26 +1821,43 @@ __EXTRA_HEAD__
 			}
 
 
-			audioActive = true;
-			if (vizCanvas) vizCanvas.style.display = "block";
-			if (btnAudio) btnAudio.textContent = "⏹";
-
+			const BEAT_BOUNCE = __BEAT_BOUNCE__;
 			const bins = new Uint8Array(analyser.frequencyBinCount);
+
+			const resetBounce = () => {
+				document.querySelectorAll("[data-beat-moved]").forEach(el => {
+					el.style.transform = "";
+					el.removeAttribute("data-beat-moved");
+				});
+			};
+
 			const loop = () => {
-				if (!audioActive) return;
+				if (!audioActive) {
+					resetBounce();
+					return;
+				}
 				analyser.getByteFrequencyData(bins);
 
-				// 1. Bass energy (lowest 6 bins) drives vertical slide jump
-				let bassSum = 0;
-				for (let i = 0; i < 6; i++) bassSum += bins[i];
-				const bassNorm = (bassSum / 6) / 255; // 0..1
-				const jumpPx = Math.pow(bassNorm, 1.6) * -18; // up to -18px upward bounce
+				// 1. Bass energy (lowest 6 bins) drives vertical bounce when enabled
+				if (BEAT_BOUNCE) {
+					let bassSum = 0;
+					for (let i = 0; i < 6; i++) bassSum += bins[i];
+					const bassNorm = (bassSum / 6) / 255; // 0..1
+					const jumpPx = Math.pow(bassNorm, 1.6) * -18;
 
-				const activeCard = ["#split-slide", "#text-slide", "#slide"]
-					.map(sel => document.querySelector(sel))
-					.find(el => el && getComputedStyle(el).display !== "none");
-				if (activeCard) {
-					activeCard.style.transform = `translateY(${jumpPx.toFixed(1)}px)`;
+					const activeCard = ["#split-slide", "#text-slide", "#slide"]
+						.map(sel => document.querySelector(sel))
+						.find(el => el && getComputedStyle(el).display !== "none");
+
+					if (activeCard) {
+						const targets = (typeof BEAT_BOUNCE === "string")
+							? activeCard.querySelectorAll(BEAT_BOUNCE)
+							: [activeCard];
+						targets.forEach(el => {
+							el.setAttribute("data-beat-moved", "1");
+							el.style.transform = `translateY(${jumpPx.toFixed(1)}px)`;
+						});
+					}
 				}
 
 				// 2. Draw 24 frequency bars on the bottom bar canvas
@@ -1461,6 +1877,7 @@ __EXTRA_HEAD__
 				vizRaf = requestAnimationFrame(loop);
 			};
 			loop();
+
 		} catch (err) {
 			console.error("Audio visualizer error:", err);
 			stopAudioViz();
@@ -1470,7 +1887,7 @@ __EXTRA_HEAD__
 	if (btnAudio) {
 		btnAudio.onclick = () => audioActive ? stopAudioViz() : startAudioViz();
 	}
-	/* SECTION: AUDIO END */
+	/* :SECTION JS AUDIO END */
 
 </script>
 __AMBIENT__
